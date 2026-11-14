@@ -11,7 +11,7 @@ namespace ProspectorJourney.UI
     /// while relying on PlayerBodyCollision + CharacterController to prevent walking through walls.
     /// </summary>
     [RequireComponent(typeof(XROrigin))]
-    [DefaultExecutionOrder(15000)]
+    [DefaultExecutionOrder(-500)]
     public class MainMenuPlayerAnchor : MonoBehaviour
     {
         [Header("Spawn Settings")]

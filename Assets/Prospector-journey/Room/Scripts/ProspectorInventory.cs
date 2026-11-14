@@ -631,8 +631,16 @@ namespace ProspectorJourney.Room
             }
         }
 
+        private float lastClickSoundTime = -1f;
+
         public void PlayClickSound()
         {
+            if (Time.unscaledTime - lastClickSoundTime < 0.08f)
+            {
+                return;
+            }
+            lastClickSoundTime = Time.unscaledTime;
+
             if (audioSource != null && clickClip != null)
             {
                 audioSource.PlayOneShot(clickClip, 0.8f);

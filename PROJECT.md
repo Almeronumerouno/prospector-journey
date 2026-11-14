@@ -1,56 +1,60 @@
-# Project: VR Gameplay Logic & Tutorial Scene Porting
+# Project: VR Controller Teleportation & Locomotion Switching
 
 ## Architecture
 - Target Project: Prospector Journey (Unity 6 / 2022.3+ VR with XR Interaction Toolkit 3.5.1, New Input System, URP)
-- Reference Scene: `Assets/Prospector-journey/Room/Room scene.unity`
-- Target Scene: `Assets/Prospector-journey/Tutorial/Tutorial scene.unity`
+- Target Scenes:
+  1. `Assets/Prospector-journey/MainMenu/Mainmenu scene.unity`
+  2. `Assets/Prospector-journey/Tutorial/Tutorial scene.unity`
+  3. `Assets/Prospector-journey/Room/Room scene.unity`
 - Core Modules:
-  1. `ProspectorJourney.Room.PlayerBodyCollision`: HMD/CharacterController synchronization, camera offset counter-shifting, camera Y eye-height clamp, environment collider assurance, and foliage/tool collision ignores.
-  2. `ProspectorJourney.Room.ProspectorInventory`: VR floating bag inventory, lazy-follow camera tracking, pre-stored item initialization, slot management, quick-store (`C`/`X`, VR buttons), retrieve auto-grab, and `ToastNotification` display.
-  3. `ProspectorJourney.Room.DoorSceneTransition`: Distance proximity trigger, required tools check (`tool-shovel` + `Gold_Pan`), interactive billboard prompt UI (`Door_Interaction_Prompt`), VR screen fader, and asynchronous scene loading.
-  4. Physical Grabbable Tools: `tool-shovel` and `Gold_Pan` instances with `Rigidbody`, colliders, `XRGrabInteractable`, `XRRestingProp`, `XRGeneralGrabTransformer`, and dual attach transforms.
-  5. Play Mode Testing Suite: Automated in-engine Play Mode test harness verifying all requirements (R1–R4) with zero errors.
+  1. `ProspectorJourney.Room.VRSettingsApplier`: Central manager for reading `PlayerPrefs` (`VR_LocomotionType`, `VR_TurnType`), applying enabled/disabled state to locomotion providers (`ContinuousMoveProvider`, `TeleportationProvider`, `SnapTurnProvider`, `ContinuousTurnProvider`), synchronizing `ControllerInputActionManager` (`smoothMotionEnabled`, `smoothTurnEnabled`), and updating `TunnelingVignetteController`.
+  2. `ProspectorJourney.MainMenu.MainMenuVRController`: UI controller for Main Menu Game Options. Updates `PlayerPrefs` and immediately calls `VRSettingsApplier.ApplySettingsToRig()` for real-time live rig synchronization.
+  3. `ProspectorJourney.Room.PauseMenuController`: In-game pause menu options. Harmonizes default values (`VR_LocomotionType = 1`, `VR_TurnType = 0`) with Main Menu and calls `VRSettingsApplier.ApplySettingsToRig()`.
+  4. `ControllerInputActionManager` & Input Bindings: Ensure `ContinuousTurnProvider` right-hand turn action is bound (`{fileID: -6493913391331992944}`), and `smoothMotionEnabled` correctly toggles Left Stick `m_Move` vs `m_TeleportMode`.
+  5. Teleportation Surfaces & Anchors: Ensure walkable floors (`Camp_Ground`, `Environment2`, `Floor_Walkable`) have active `TeleportationArea`, and anchors (`Anchor_Entrance`, `Anchor_Pier`, `Anchor_Pond`) have colliders and matching `Teleport` interaction layer mask (bit 31).
+  6. Automated Play Mode Test Suite: Dedicated Play Mode test runner validating Teleportation, Continuous Locomotion, Snap/Continuous Turn, and multi-scene persistence with 0 errors.
 
 ## Code Layout
-- `Assets/Prospector-journey/Room/Scripts/PlayerBodyCollision.cs` — Player locomotion & collision logic
-- `Assets/Prospector-journey/Room/Scripts/ProspectorInventory.cs` — Inventory, toast, and item slot logic
-- `Assets/Prospector-journey/Room/Scripts/DoorSceneTransition.cs` — Door transition & tool check logic
-- `Assets/Prospector-journey/Tutorial/Tutorial scene.unity` — Target tutorial scene
-- `Assets/Prospector-journey/Tutorial/Scripts/TutorialPlayModeAuditRunner.cs` — Play Mode test and audit harness
-- `Assets/Prospector-journey/Tutorial/Editor/TutorialPlayModeRunner.cs` — Editor test execution script
+- `Assets/Prospector-journey/Room/Scripts/VRSettingsApplier.cs` — Central settings applier component and static helper
+- `Assets/Prospector-journey/Mainmenu/Scripts/MainMenuVRController.cs` — Main menu options logic & live rig update
+- `Assets/Prospector-journey/Room/Scripts/PauseMenuController.cs` — Pause menu options logic & default synchronization
+- `Assets/Prospector-journey/Room/Scripts/DoorSceneTransition.cs` — Transition input re-application
+- `Assets/Prospector-journey/Tutorial/XR Origin (XR Rig).prefab` — Project XR Rig prefab (continuous turn input reference & vignette)
+- `Assets/Prospector-journey/Mainmenu/XR Origin (XR Rig).prefab` — Mainmenu XR Rig prefab (continuous turn input reference & vignette)
+- `Assets/Prospector-journey/MainMenu/Mainmenu scene.unity` — Mainmenu scene (`Camp_Ground` TeleportationArea, VRSettingsApplier)
+- `Assets/Prospector-journey/Tutorial/Tutorial scene.unity` — Tutorial scene (anchor colliders & layer masks, VRSettingsApplier)
+- `Assets/Prospector-journey/Room/Room scene.unity` — Room scene (VRSettingsApplier)
+- `Assets/Prospector-journey/Tests/VRLocomotionPlayModeAuditRunner.cs` — Play Mode test suite for locomotion & teleportation
 
 ## Feature Inventory
 | # | Feature | Description | Milestone | Source |
 |---|---------|-------------|-----------|--------|
-| 1 | PlayerBodyCollision & CC Configuration | Attach and configure PlayerBodyCollision + CharacterController (radius=0.24, stepOffset=0.08, skinWidth=0.025) on XR Origin in Tutorial scene | M2 | R1 |
-| 2 | Environment Obstacle Colliders | Ensure solid colliders on Environment2 trees, rocks, stumps, and root props (House_1..3, Bench, Crate, Fence, Pine Tree_1..2, Lantern, Flower Pot) | M1, M2 | R1 |
-| 3 | Foliage & Tool Collision Ignore | Prevent CharacterController from snagging on Environment2 foliage (Grass, Flowers, Mushroom, Branch) and grabbable tools | M1, M2 | R1 |
-| 4 | Locomotion & Camera Y-Height Lock | 1:1 speed synchronization and zero camera Y-height drift when rotating/pressing E/Q | M1 | R1 |
-| 5 | [Prospector_Inventory] & Toast Setup | Set up [Prospector_Inventory], InventoryCanvas, ToastNotification, Stored_Items_Container, and audio clips in Tutorial scene | M2 | R2 |
-| 6 | Pre-equipped Tools Initialization | Pre-equip tool-shovel and Gold_Pan in Stored_Items_Container with bag slot registration upon entering Tutorial scene | M1, M2 | R2 |
-| 7 | Tool Grab, Retrieve & Quick-Store | Retrieve tool to hand from bag UI; quick-store via C/X or VR buttons with Toast feedback; XRRestingProp handling | M1, M2 | R2 |
-| 8 | Cabin Door & Interaction Prompt | Add Cabin_Door_Slab + Door_Interaction_Prompt facing player at House_1 entrance in Tutorial scene targeting "Room scene" | M2 | R3 |
-| 9 | Door Required Tools Check & Transition | Enforce tool check (tool-shovel + Gold_Pan), block exit if missing, allow exit with audio + fade if carrying both | M1, M2 | R3 |
-| 10| Dedicated Play Mode Test Harness | Programmatic Play Mode verification suite executing checks 1-5 with zero errors | M3 | R4 |
-| 11| Forensic Audit & Parity Verification | Comprehensive independent verification of code and scene parity between Room and Tutorial | M4 | R4 |
+| 1 | ContinuousTurnProvider Input Binding | Bind Right Hand Turn input action (`fileID: -6493913391331992944`) on ContinuousTurnProvider in XR Rig prefabs | M1 | Survey (Explorer 1, 2) |
+| 2 | TunnelingVignette Provider Registration | Register ContinuousTurnProvider in TunnelingVignetteController providers list | M1 | Survey (Explorer 1, 2) |
+| 3 | VRSettingsApplier Enhancement | Support both unified `Turn` GameObject and split GameObjects, enable/disable provider components cleanly, and attach to rigs | M1 | Survey (Explorer 1, 2, 3) |
+| 4 | Settings UI Parity & Live Application | Synchronize default `VR_LocomotionType = 1` in PauseMenuController, and trigger `VRSettingsApplier.ApplySettingsToRig()` in MainMenuVRController | M1 | Survey (Explorer 2) |
+| 5 | Scene Transition Locomotion Re-apply | Re-apply locomotion settings after scene transition input re-enabling | M1 | Survey (Explorer 2) |
+| 6 | Mainmenu Teleport Surfaces | Add TeleportationArea with Teleport layer mask and reticle to `Camp_Ground` in Mainmenu scene | M2 | Survey (Explorer 1, 3) |
+| 7 | Tutorial Anchors & Terrain Teleportation | Add Collider to `Anchor_Entrance`, fix interaction layers on `Anchor_Pier`/`Anchor_Pond`, ensure walkable terrain teleportation | M2 | Survey (Explorer 1, 3) |
+| 8 | Room Scene Teleport & Locomotion Sync | Ensure VRSettingsApplier is attached and verified in Room scene | M2 | Survey (Explorer 3) |
+| 9 | Automated Play Mode Verification Suite | Implement test runner testing Teleportation, Continuous Walk, Snap/Continuous Turn, and scene persistence | M3 | User Directive (R4) |
+| 10| Forensic Audit & Parity Verification | Comprehensive independent verification of code and scene integrity | M4 | System Requirement |
 
 ## Milestones
 | # | Name | Scope | Dependencies | Status |
 |---|------|-------|-------------|--------|
-| M1 | C# VR Script Extensions | Extend `PlayerBodyCollision.cs` (obstacle colliders + foliage ignores) and `ProspectorInventory.cs` (pre-stored items initialization) | none | DONE |
-| M2 | Tutorial Scene Hierarchy & Prefab Synchronization | Port `PlayerBodyCollision`, `[Prospector_Inventory]`, pre-stored `tool-shovel` & `Gold_Pan`, and `Cabin_Door_Slab` with `DoorSceneTransition` into `Tutorial scene.unity` | M1 | DONE |
-| M3 | Dedicated Play Mode Test Harness & Execution | Implement `TutorialPlayModeAuditRunner.cs`, run in Play Mode, verify 100% test assertions pass with zero console errors | M2 | DONE |
+| M1 | C# Script Enhancements & Input Bindings | Enhance `VRSettingsApplier.cs`, update `MainMenuVRController.cs`, `PauseMenuController.cs`, and fix input action bindings on `ContinuousTurnProvider` & `TunnelingVignetteController` in XR Rig prefabs | none | DONE |
+| M2 | Scene Teleport Surfaces & Rig Synchronization | Add `VRSettingsApplier` to rigs across all 3 scenes, configure `Camp_Ground` `TeleportationArea` in Mainmenu, and fix anchor colliders/interaction layers in Tutorial scene | M1 | DONE |
+| M3 | Automated Play Mode Test Suite & Execution | Implement `VRLocomotionPlayModeAuditRunner.cs`, run in Play Mode, verify 100% test assertions pass with zero console errors | M2 | DONE |
 | M4 | Final Victory Audit & Verification | Run independent review, challenger tests, and forensic audit to confirm clean integrity | M3 | DONE |
 
 ## Interface Contracts
-### PlayerBodyCollision ↔ Environment Colliders
-- `EnsureFurnitureColliders()`: In `Tutorial scene`, searches `Environment2` children and root props (`House_1..3`, `Bench`, `Crate`, `Fence`, `Pine Tree_1..2`, `Lantern`, `Flower Pot`), adding `MeshCollider` if missing.
-- `IgnoreGrabbableAndTeleportCollisions()`: Discovers all colliders on objects starting with `Grass`, `Flower`, `Mushroom`, `Branch`, and calls `Physics.IgnoreCollision(m_CharacterController, col, true)`.
-
-### ProspectorInventory ↔ Stored Items
-- `InitializePreStoredItems()`: Scans `storedItemsContainer` children at start; for each child (e.g. `tool-shovel`, `Gold_Pan`), adds to `m_Slots`, sets `isOccupied = true`, configures display name and `grabInteractable`, and calls `UpdateUI()`.
-- `HasItemInBagOrHand(string name)`: Correctly returns true if shovel or gold pan is either in bag or currently held by left/right interactor.
-
-### DoorSceneTransition ↔ ProspectorInventory
-- `HasRequiredToolsForExit(out bool hasShovel, out bool hasPan)`: Queries `ProspectorInventory.Instance` and hand interactors for shovel and gold pan.
-- `TryInteract()`: If both ready, plays sfx, initiates screen fade, and calls `SceneManager.LoadSceneAsync(targetSceneName)`.
+### VRSettingsApplier ↔ ControllerInputActionManager & Providers
+- `VRSettingsApplier.ApplySettingsToRig(GameObject rig)`:
+  - Reads `VR_LocomotionType` (default 1 = Continuous, 0 = Teleport).
+  - Reads `VR_TurnType` (default 0 = Snap, 1 = Continuous).
+  - Toggles `ContinuousMoveProvider.enabled` and `TeleportationProvider.enabled`.
+  - For `Turn`: toggles `SnapTurnProvider.enabled` and `ContinuousTurnProvider.enabled`.
+  - On Left `ControllerInputActionManager`: sets `smoothMotionEnabled = (locoType == 1)`.
+  - On Right `ControllerInputActionManager`: sets `smoothTurnEnabled = (turnType == 1)`.
+  - Updates `TunnelingVignetteController` locomotion providers list.

@@ -7347,6 +7347,62 @@ PrefabInstance:
     serializedVersion: 3
     m_TransformParent: {fileID: 0}
     m_Modifications:
+    - target: {fileID: 202364688, guid: a2a0d931eebd6a1479e56fc82c3b78db, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: -0.22
+      objectReference: {fileID: 0}
+    - target: {fileID: 202364688, guid: a2a0d931eebd6a1479e56fc82c3b78db, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: -0.57
+      objectReference: {fileID: 0}
+    - target: {fileID: 202364688, guid: a2a0d931eebd6a1479e56fc82c3b78db, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0.45
+      objectReference: {fileID: 0}
+    - target: {fileID: 202364688, guid: a2a0d931eebd6a1479e56fc82c3b78db, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 202364688, guid: a2a0d931eebd6a1479e56fc82c3b78db, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 202364688, guid: a2a0d931eebd6a1479e56fc82c3b78db, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1670256625, guid: a2a0d931eebd6a1479e56fc82c3b78db, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0.22
+      objectReference: {fileID: 0}
+    - target: {fileID: 1670256625, guid: a2a0d931eebd6a1479e56fc82c3b78db, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: -0.57
+      objectReference: {fileID: 0}
+    - target: {fileID: 1670256625, guid: a2a0d931eebd6a1479e56fc82c3b78db, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0.45
+      objectReference: {fileID: 0}
+    - target: {fileID: 1670256625, guid: a2a0d931eebd6a1479e56fc82c3b78db, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1670256625, guid: a2a0d931eebd6a1479e56fc82c3b78db, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1670256625, guid: a2a0d931eebd6a1479e56fc82c3b78db, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1680501587, guid: a2a0d931eebd6a1479e56fc82c3b78db, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 1.67
+      objectReference: {fileID: 0}
+    - target: {fileID: 1178791450436251564, guid: a2a0d931eebd6a1479e56fc82c3b78db, type: 3}
+      propertyPath: m_CameraYOffset
+      value: 1.67
+      objectReference: {fileID: 0}
     - target: {fileID: 1178791450436251564, guid: a2a0d931eebd6a1479e56fc82c3b78db, type: 3}
       propertyPath: m_RequestedTrackingOriginMode
       value: 2
@@ -7400,8 +7456,16 @@ PrefabInstance:
       value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 6232745470614056090, guid: a2a0d931eebd6a1479e56fc82c3b78db, type: 3}
+      propertyPath: m_Height
+      value: 1.67
+      objectReference: {fileID: 0}
+    - target: {fileID: 6232745470614056090, guid: a2a0d931eebd6a1479e56fc82c3b78db, type: 3}
       propertyPath: m_Radius
       value: 0.24
+      objectReference: {fileID: 0}
+    - target: {fileID: 6232745470614056090, guid: a2a0d931eebd6a1479e56fc82c3b78db, type: 3}
+      propertyPath: m_Center.y
+      value: 0.85999995
       objectReference: {fileID: 0}
     - target: {fileID: 6232745470614056090, guid: a2a0d931eebd6a1479e56fc82c3b78db, type: 3}
       propertyPath: m_Material
@@ -7430,6 +7494,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 1717954561962503725, guid: a2a0d931eebd6a1479e56fc82c3b78db, type: 3}
       insertIndex: -1
       addedObject: {fileID: 441087511}
+    - targetCorrespondingSourceObject: {fileID: 1717954561962503725, guid: a2a0d931eebd6a1479e56fc82c3b78db, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 441087512}
     - targetCorrespondingSourceObject: {fileID: 1767192433, guid: a2a0d931eebd6a1479e56fc82c3b78db, type: 3}
       insertIndex: -1
       addedObject: {fileID: 441087508}
@@ -7505,11 +7572,24 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 64c4702045e23724887e7d066299cfb9, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::ProspectorJourney.Room.PlayerBodyCollision
+  defaultHeadHeight: 1.67
   bodyRadius: 0.24
   stepOffset: 0.08
   skinWidth: 0.025
   minHeadHeight: 0.85
   maxHeadHeight: 2.05
+--- !u!114 &441087512
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 441087510}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e13beb9e2edd1f64a94ec0b797c98830, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: ProspectorJourney.UI::ProspectorJourney.UI.VRSettingsApplier
 --- !u!1 &442577259
 GameObject:
   m_ObjectHideFlags: 0
@@ -11671,6 +11751,7 @@ GameObject:
   m_Component:
   - component: {fileID: 720560359}
   - component: {fileID: 720560358}
+  - component: {fileID: 720560360}
   m_Layer: 0
   m_Name: Anchor_Entrance
   m_TagString: Untagged
@@ -11762,6 +11843,27 @@ MonoBehaviour:
     m_PersistentCalls:
       m_Calls: []
   m_TeleportAnchorTransform: {fileID: 2059116131}
+--- !u!65 &720560360
+BoxCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 720560357}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 0
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Size: {x: 1, y: 0.2, z: 1}
+  m_Center: {x: 0, y: 0.1, z: 0}
 --- !u!4 &720560359
 Transform:
   m_ObjectHideFlags: 0
@@ -13369,7 +13471,7 @@ Canvas:
   m_Enabled: 1
   serializedVersion: 3
   m_RenderMode: 2
-  m_Camera: {fileID: 0}
+  m_Camera: {fileID: 441087509}
   m_PlaneDistance: 100
   m_PixelPerfect: 0
   m_ReceivesEvents: 1
@@ -23221,7 +23323,7 @@ MonoBehaviour:
   m_InteractionManager: {fileID: 0}
   m_Colliders: []
   m_InteractionLayers:
-    m_Bits: 1
+    m_Bits: 2147483648
   m_DistanceCalculationMode: 1
   m_SelectMode: 1
   m_FocusMode: 1
@@ -25564,7 +25666,7 @@ MonoBehaviour:
   m_InteractionManager: {fileID: 0}
   m_Colliders: []
   m_InteractionLayers:
-    m_Bits: 1
+    m_Bits: 2147483648
   m_DistanceCalculationMode: 1
   m_SelectMode: 1
   m_FocusMode: 1
@@ -28282,13 +28384,21 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Unity.XR.Interaction.Toolkit::UnityEngine.XR.Interaction.Toolkit.Locomotion.Teleportation.TeleportationArea
   m_InteractionManager: {fileID: 0}
-  m_Colliders: []
+  m_Colliders:
+  - {fileID: 1763126910}
+  - {fileID: 1763126911}
+  - {fileID: 1763126912}
+  - {fileID: 1763126913}
+  - {fileID: 1763126914}
+  - {fileID: 1763126915}
+  - {fileID: 1763126916}
+  - {fileID: 1763126917}
   m_InteractionLayers:
     m_Bits: 2147483648
   m_DistanceCalculationMode: 1
   m_SelectMode: 1
   m_FocusMode: 1
-  m_CustomReticle: {fileID: 0}
+  m_CustomReticle: {fileID: 8748868027195207512, guid: 893219773891c784ab469a39151879b4, type: 3}
   m_AllowGazeInteraction: 0
   m_AllowGazeSelect: 0
   m_OverrideGazeTimeToSelect: 0
@@ -28352,6 +28462,46 @@ MonoBehaviour:
   m_Teleporting:
     m_PersistentCalls:
       m_Calls: []
+--- !u!64 &1763126910 stripped
+MeshCollider:
+  m_CorrespondingSourceObject: {fileID: 8484069592235595194, guid: e2e682b966e3f644392ffbfab511e0e2, type: 3}
+  m_PrefabInstance: {fileID: 718260517}
+  m_PrefabAsset: {fileID: 0}
+--- !u!64 &1763126911 stripped
+MeshCollider:
+  m_CorrespondingSourceObject: {fileID: 8484069592235595194, guid: e2e682b966e3f644392ffbfab511e0e2, type: 3}
+  m_PrefabInstance: {fileID: 610045628}
+  m_PrefabAsset: {fileID: 0}
+--- !u!64 &1763126912 stripped
+MeshCollider:
+  m_CorrespondingSourceObject: {fileID: 8484069592235595194, guid: e2e682b966e3f644392ffbfab511e0e2, type: 3}
+  m_PrefabInstance: {fileID: 1269872168}
+  m_PrefabAsset: {fileID: 0}
+--- !u!64 &1763126913 stripped
+MeshCollider:
+  m_CorrespondingSourceObject: {fileID: 8484069592235595194, guid: e2e682b966e3f644392ffbfab511e0e2, type: 3}
+  m_PrefabInstance: {fileID: 697194155}
+  m_PrefabAsset: {fileID: 0}
+--- !u!64 &1763126914 stripped
+MeshCollider:
+  m_CorrespondingSourceObject: {fileID: 8484069592235595194, guid: e2e682b966e3f644392ffbfab511e0e2, type: 3}
+  m_PrefabInstance: {fileID: 1679090145}
+  m_PrefabAsset: {fileID: 0}
+--- !u!64 &1763126915 stripped
+MeshCollider:
+  m_CorrespondingSourceObject: {fileID: 2536002159034070635, guid: ebee340de387f334f9ac44e044abd8fb, type: 3}
+  m_PrefabInstance: {fileID: 1677734523}
+  m_PrefabAsset: {fileID: 0}
+--- !u!64 &1763126916 stripped
+MeshCollider:
+  m_CorrespondingSourceObject: {fileID: 2536002159034070635, guid: ebee340de387f334f9ac44e044abd8fb, type: 3}
+  m_PrefabInstance: {fileID: 2076756017}
+  m_PrefabAsset: {fileID: 0}
+--- !u!64 &1763126917 stripped
+MeshCollider:
+  m_CorrespondingSourceObject: {fileID: 6179971859430226796, guid: 3f9b178ccd3b86f4ebbfc1f5a2815e56, type: 3}
+  m_PrefabInstance: {fileID: 711230564}
+  m_PrefabAsset: {fileID: 0}
 --- !u!1 &1771297473
 GameObject:
   m_ObjectHideFlags: 0
@@ -29681,6 +29831,10 @@ PrefabInstance:
     - target: {fileID: 8135023674665499069, guid: 58d0a4ac86f2348deb02f3880c71378e, type: 3}
       propertyPath: m_Name
       value: XR Interaction Simulator
+      objectReference: {fileID: 0}
+    - target: {fileID: 8135023674665499069, guid: 58d0a4ac86f2348deb02f3880c71378e, type: 3}
+      propertyPath: m_IsActive
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 8518324294302271954, guid: 58d0a4ac86f2348deb02f3880c71378e, type: 3}
       propertyPath: m_RootOrder
@@ -32223,7 +32377,7 @@ Canvas:
   m_Enabled: 1
   serializedVersion: 3
   m_RenderMode: 2
-  m_Camera: {fileID: 0}
+  m_Camera: {fileID: 441087509}
   m_PlaneDistance: 100
   m_PixelPerfect: 0
   m_ReceivesEvents: 1

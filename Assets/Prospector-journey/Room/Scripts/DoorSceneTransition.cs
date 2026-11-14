@@ -669,7 +669,7 @@ namespace ProspectorJourney.Room
                 }
                 if (xrOrigin.Camera != null && !PlayerBodyCollision.IsRealVRDeviceActive())
                 {
-                    xrOrigin.Camera.transform.localPosition = new Vector3(0f, xrOrigin.CameraYOffset > 0 ? xrOrigin.CameraYOffset : 1.67f, 0f);
+                    xrOrigin.Camera.transform.localPosition = Vector3.zero;
                     xrOrigin.Camera.transform.localRotation = Quaternion.identity;
                 }
                 if (!PlayerBodyCollision.IsRealVRDeviceActive())
@@ -710,6 +710,17 @@ namespace ProspectorJourney.Room
                 {
                     iam.EnableInput();
                 }
+            }
+
+            // Re-apply VR settings to preserve Teleport mode / Continuous locomotion constraints post-transition
+            var rigObj = xrOrigin != null ? xrOrigin.gameObject : GameObject.Find("XR Origin (XR Rig)");
+            if (rigObj != null)
+            {
+                ProspectorJourney.UI.VRSettingsApplier.ApplySettingsToRig(rigObj);
+            }
+            else
+            {
+                ProspectorJourney.UI.VRSettingsApplier.ApplyCurrentSettings();
             }
 
             // 2. Find active XR Interaction Simulator

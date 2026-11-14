@@ -110,6 +110,13 @@ namespace ProspectorJourney.UI
 
         private void Awake()
         {
+            // Initial positioning guard: if the canvas starts at floor level (y < 0.8m),
+            // immediately elevate it to default eye level (1.45m)
+            if (transform.position.y < 0.8f)
+            {
+                transform.position = stationaryWorldPosition;
+            }
+
             if (audioSource == null)
             {
                 audioSource = gameObject.AddComponent<AudioSource>();
@@ -169,6 +176,9 @@ namespace ProspectorJourney.UI
             }
         }
 
+        private float lastHoverSoundTime = -1f;
+        private float lastClickSoundTime = -1f;
+
         public void PlayHoverSound()
         {
             // Jangan bunyikan suara hover kalau menu sedang bergeser/nengok
@@ -176,6 +186,12 @@ namespace ProspectorJourney.UI
             {
                 return;
             }
+
+            if (Time.unscaledTime - lastHoverSoundTime < 0.10f)
+            {
+                return;
+            }
+            lastHoverSoundTime = Time.unscaledTime;
 
             if (audioSource != null && hoverClip != null)
             {
@@ -185,6 +201,13 @@ namespace ProspectorJourney.UI
 
         public void PlayClickSound()
         {
+            // Cegah double-sound jika dipanggil bersamaan dari IPointerClickHandler dan Button.onClick
+            if (Time.unscaledTime - lastClickSoundTime < 0.08f)
+            {
+                return;
+            }
+            lastClickSoundTime = Time.unscaledTime;
+
             if (audioSource != null && clickClip != null)
             {
                 audioSource.PlayOneShot(clickClip, 0.8f);
@@ -290,6 +313,9 @@ namespace ProspectorJourney.UI
             PlayerPrefs.SetInt("VR_SnapTurn", currentTurnType == TurnTypeOption.Snap ? 1 : 0);
             PlayerPrefs.Save();
 
+            // Apply immediately to rig
+            ProspectorJourney.UI.VRSettingsApplier.ApplyCurrentSettings();
+
             PlayClickSound();
             Debug.Log($"[Prospector Journey] Saved Game Options: Turn={currentTurnType}, Locomotion={currentLocomotionType}");
             ShowPanel(mainPanel);
@@ -350,14 +376,15 @@ namespace ProspectorJourney.UI
                 vignetteToggle.isOn = PlayerPrefs.GetInt("VR_Vignette", 1) == 1;
             }
 
+            float vol = PlayerPrefs.GetFloat("Audio_Volume", 1f);
+            AudioListener.volume = vol;
             if (volumeSlider != null)
             {
-                float vol = PlayerPrefs.GetFloat("Audio_Volume", 1f);
                 volumeSlider.value = vol;
-                AudioListener.volume = vol;
             }
 
             UpdateOptionsUI();
+            ProspectorJourney.UI.VRSettingsApplier.ApplyCurrentSettings();
         }
 
         private void BindButtonsRuntime()
@@ -476,7 +503,13 @@ namespace ProspectorJourney.UI
             currentHorizontalFacing = camFwd.sqrMagnitude > 0.001f ? camFwd.normalized : Vector3.forward;
 
             Vector3 snapPos = targetCamera.position + currentHorizontalFacing * followDistance;
-            snapPos.y = targetCamera.position.y + heightOffset;
+
+            // Ensure eye height is never at floor level (0).
+            // On scene transition or before VR tracking establishes, camera Y can be near 0.
+            // Fall back to stationaryWorldPosition.y (1.45m) as safe default eye level.
+            float eyeY = targetCamera.position.y >= 0.8f ? targetCamera.position.y : stationaryWorldPosition.y;
+            snapPos.y = eyeY + heightOffset;
+
             transform.position = snapPos;
             transform.rotation = ComputeTargetRotation(snapPos, currentHorizontalFacing);
             lastPosition = snapPos;
@@ -511,6 +544,27 @@ namespace ProspectorJourney.UI
             camDelta.y = 0f;
             bool isPlayerWalking = camDelta.sqrMagnitude > 0.0001f;
 
+            // Height adaptation:
+            // Always ensure menu stays at comfortable eye level.
+            // If the canvas spawned near floor level (y < 0.8m), immediately snap to eye level!
+            float eyeLevelY = camPos.y >= 0.8f ? camPos.y : stationaryWorldPosition.y;
+            float desiredY = eyeLevelY + heightOffset;
+
+            if (transform.position.y < 0.8f)
+            {
+                Vector3 p = transform.position;
+                p.y = desiredY;
+                transform.position = p;
+            }
+            else if (Mathf.Abs(transform.position.y - desiredY) > 0.02f)
+            {
+                float currentY = transform.position.y;
+                float newY = Mathf.Lerp(currentY, desiredY, 5f * Time.deltaTime);
+                Vector3 p = transform.position;
+                p.y = newY;
+                transform.position = p;
+            }
+
             if (isPlayerWalking)
             {
                 // Translate in direct lockstep with player movement so menu moves instantly when user walks
@@ -531,7 +585,7 @@ namespace ProspectorJourney.UI
                     {
                         float safeDist = Mathf.Clamp(hit.distance - obstacleBuffer, minFollowDistance, followDistance);
                         Vector3 safePos = camPos + currentHorizontalFacing * safeDist;
-                        safePos.y = camPos.y + heightOffset;
+                        safePos.y = desiredY;
                         transform.position = Vector3.Lerp(transform.position, safePos, 15f * Time.deltaTime);
                     }
                 }
@@ -541,7 +595,7 @@ namespace ProspectorJourney.UI
                 transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, followSpeed * Time.deltaTime);
             }
             // When user is standing still ("player stay"):
-            // The board stays 100% stationary in 3D world space.
+            // The board stays 100% stationary horizontally in 3D world space.
             // Head gaze rotation does NOT move the board, allowing natural 360° VR immersion!
 
             float moveDelta = (transform.position - lastPosition).sqrMagnitude;

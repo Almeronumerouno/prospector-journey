@@ -8,21 +8,15 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Prospector-journey/Mainmenu/Mainmenu scene.unity
     guid: 3b2e0312a59a0ce4e8bad8c3d46ab4fa
-  - enabled: 0
-    path: Assets/Prospector-journey/Mainmenu/MainMenu.unity
-    guid: 56996d61b6344dd4a269369aad35fb49
   - enabled: 1
     path: Assets/Prospector-journey/Tutorial/Tutorial scene.unity
     guid: b5df7e06dc770bc438ae6fcc527eba78
   - enabled: 1
-    path: Assets/Scenes/SampleScene.unity
-    guid: 55daccc09a3b69647bbab145b54a3ab3
-  - enabled: 1
-    path: Assets/Prospector-journey/Gameplay/Village.unity
-    guid: a6c782db10356fe4a93dd4985d7c143a
-  - enabled: 1
     path: Assets/Prospector-journey/Room/Room scene.unity
     guid: f29bcad989ee9b640b079259071d9b0a
+  - enabled: 0
+    path: Assets/Prospector-journey/Gameplay/Village.unity
+    guid: a6c782db10356fe4a93dd4985d7c143a
   m_configObjects:
     UnityEditor.XR.ARCore.ARCoreSettings: {fileID: 11400000, guid: 36287eee1eb5e9c409e420550d00fbd2, type: 2}
     com.unity.dt.app-ui: {fileID: 11400000, guid: 1b1c20d82303e4b5781c3ef50ac1449f, type: 2}

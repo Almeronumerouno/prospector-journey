@@ -246,6 +246,27 @@ namespace ProspectorJourney.Room
                         mc.sharedMesh = mf.sharedMesh;
                     }
                 }
+
+                // Ensure TeleportationArea on Environment2 registers child colliders
+                var teleArea = env2.GetComponent<UnityEngine.XR.Interaction.Toolkit.Locomotion.Teleportation.TeleportationArea>();
+                if (teleArea != null)
+                {
+                    var childCols = env2.GetComponentsInChildren<Collider>(true);
+                    bool added = false;
+                    foreach (var col in childCols)
+                    {
+                        if (col != null && !col.isTrigger && !teleArea.colliders.Contains(col))
+                        {
+                            teleArea.colliders.Add(col);
+                            added = true;
+                        }
+                    }
+                    if (added && teleArea.interactionManager != null)
+                    {
+                        teleArea.interactionManager.UnregisterInteractable(teleArea as UnityEngine.XR.Interaction.Toolkit.Interactables.IXRInteractable);
+                        teleArea.interactionManager.RegisterInteractable(teleArea as UnityEngine.XR.Interaction.Toolkit.Interactables.IXRInteractable);
+                    }
+                }
             }
 
             // 3. Support root obstacle props in Tutorial scene:

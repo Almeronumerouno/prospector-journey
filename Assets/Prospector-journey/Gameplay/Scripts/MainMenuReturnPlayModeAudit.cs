@@ -263,6 +263,29 @@ namespace ProspectorJourney.UI
             }
 
             // -----------------------------------------------------------------------------------------
+            // TEST 8: CANVAS EYE HEIGHT VERIFICATION (NOT SUNK INTO FLOOR)
+            // -----------------------------------------------------------------------------------------
+            totalTests++;
+            if (canvasObj != null && menuRig != null)
+            {
+                float canvasY = canvasObj.transform.position.y;
+                float camY = menuRig.Camera != null ? menuRig.Camera.transform.position.y : 1.67f;
+                bool canvasAtEyeLevel = canvasY >= 1.2f && canvasY <= 2.0f;
+
+                if (canvasAtEyeLevel)
+                {
+                    passedTests++;
+                    Debug.Log($"[AUDIT TEST 8 PASS] Main Menu Canvas height verified at eye level: CanvasY={canvasY:F2}m (CamY={camY:F2}m, not sunken in ground).");
+                    WriteLog($"[TEST 8 PASS] Canvas height at eye level: CanvasY={canvasY:F2}m (CamY={camY:F2}m)");
+                }
+                else
+                {
+                    Debug.LogError($"[AUDIT TEST 8 FAIL] Main Menu Canvas is submerged or at invalid height! CanvasY={canvasY:F2}m (CamY={camY:F2}m, expected 1.2m - 2.0m)");
+                    WriteLog($"[TEST 8 FAIL] Canvas height invalid: CanvasY={canvasY:F2}m (CamY={camY:F2}m)");
+                }
+            }
+
+            // -----------------------------------------------------------------------------------------
             // FINAL REPORT
             // -----------------------------------------------------------------------------------------
             Debug.Log("================================================================================");

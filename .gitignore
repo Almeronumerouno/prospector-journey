@@ -32,3 +32,13 @@
 # OS generated
 .DS_Store
 Thumbs.db
+
+# Build cache, agent artifacts, logs & backups
+/.utmp/
+/.agents/
+/state/
+/[Aa]ssets/_Recovery/
+/[Aa]ssets/_Recovery.meta
+*.log
+*.bak
+*.backup

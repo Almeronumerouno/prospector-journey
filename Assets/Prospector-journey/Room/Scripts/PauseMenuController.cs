@@ -276,8 +276,16 @@ namespace ProspectorJourney.UI
         public void OnClickQuitToMainMenu()
         {
             PlayClickSound();
-            Time.timeScale = 1.0f;
+
+            // Hide canvas IMMEDIATELY before anything else — prevents canvas from
+            // falling / drifting during the async scene load transition.
+            if (pauseMenuCanvas != null) pauseMenuCanvas.SetActive(false);
+
+            // Stop lazy-follow from running during transition
             IsGamePaused = false;
+            IsMenuMoving = false;
+
+            Time.timeScale = 1.0f;
             Debug.Log($"[PauseMenuController] Quitting to Main Menu: {mainMenuScene}");
 
             // Reset simulated input devices and simulator tracking state before transitioning
@@ -350,7 +358,7 @@ namespace ProspectorJourney.UI
         private void LoadSettings()
         {
             currentTurnType = (TurnTypeOption)PlayerPrefs.GetInt("VR_TurnType", PlayerPrefs.GetInt("VR_SnapTurn", 1) == 1 ? 0 : 1);
-            currentLocomotionType = (LocomotionTypeOption)PlayerPrefs.GetInt("VR_LocomotionType", 0);
+            currentLocomotionType = (LocomotionTypeOption)PlayerPrefs.GetInt("VR_LocomotionType", 1);
             UpdateOptionsUI();
         }
         #endregion
@@ -461,8 +469,16 @@ namespace ProspectorJourney.UI
             }
         }
 
+        private float lastClickSoundTime = -1f;
+
         public void PlayClickSound()
         {
+            if (Time.unscaledTime - lastClickSoundTime < 0.08f)
+            {
+                return;
+            }
+            lastClickSoundTime = Time.unscaledTime;
+
             if (audioSource != null && clickClip != null)
             {
                 audioSource.PlayOneShot(clickClip, 0.8f);
