@@ -98,6 +98,17 @@ namespace ProspectorJourney.Room
         private InventorySlotData[] m_Slots;
         private Camera m_MainCamera;
         private bool m_IsOpen = false;
+        private const string GOLD_STACK_ITEM_NAME = "Gold_Nugget_Stack";
+        private int m_GoldCountS;
+        private int m_GoldCountM;
+        private int m_GoldCountL;
+        private int m_GoldCountXL;
+
+        public int GoldCountS => m_GoldCountS;
+        public int GoldCountM => m_GoldCountM;
+        public int GoldCountL => m_GoldCountL;
+        public int GoldCountXL => m_GoldCountXL;
+        public int TotalGoldCollected => m_GoldCountS + m_GoldCountM + m_GoldCountL + m_GoldCountXL;
 
         public bool IsOpen => m_IsOpen;
 
@@ -828,15 +839,22 @@ namespace ProspectorJourney.Room
         {
             if (grab == null || slotIndex < 0 || slotIndex >= maxSlots) return false;
 
-            // 1. Force drop from all interactors currently selecting it
-            if (interactionManager != null && grab.interactorsSelecting.Count > 0)
+            // Merge popped stack nuggets back into existing gold stack so they don't eat multiple slots.
+            GameObject candidateGo = grab.gameObject;
+            int existingGoldSlot = FindGoldStackSlotIndex();
+            if (existingGoldSlot >= 0 && candidateGo.name.StartsWith("Gold_Nugget", StringComparison.OrdinalIgnoreCase))
             {
-                var interactorsCopy = new List<IXRSelectInteractor>(grab.interactorsSelecting);
-                foreach (var inter in interactorsCopy)
-                {
-                    interactionManager.SelectExit(inter, (IXRSelectInteractable)grab);
-                }
+                string tierKey = candidateGo.name.EndsWith("_XL", StringComparison.OrdinalIgnoreCase) ? "XL" :
+                                 candidateGo.name.EndsWith("_L", StringComparison.OrdinalIgnoreCase) ? "L" :
+                                 candidateGo.name.EndsWith("_M", StringComparison.OrdinalIgnoreCase) ? "M" : "S";
+                ForceDetachFromInteractors(grab);
+                Destroy(candidateGo);
+                AddCollectedGold(tierKey, FormatDisplayName(candidateGo.name), null, null, 1f);
+                return true;
             }
+
+            // 1. Force drop from all interactors currently selecting it
+            ForceDetachFromInteractors(grab);
 
             // 2. Parent to storage container and deactivate physics
             GameObject itemGo = grab.gameObject;
@@ -864,12 +882,115 @@ namespace ProspectorJourney.Room
             return true;
         }
 
+        private void ForceDetachFromInteractors(XRGrabInteractable grab)
+        {
+            if (interactionManager != null && grab != null && grab.interactorsSelecting.Count > 0)
+            {
+                var interactorsCopy = new List<IXRSelectInteractor>(grab.interactorsSelecting);
+                foreach (var inter in interactorsCopy)
+                {
+                    interactionManager.SelectExit(inter, (IXRSelectInteractable)grab);
+                }
+            }
+        }
+
+        private int FindGoldStackSlotIndex()
+        {
+            if (m_Slots == null) return -1;
+            for (int i = 0; i < m_Slots.Length; i++)
+            {
+                if (m_Slots[i] != null && m_Slots[i].isOccupied && m_Slots[i].itemName == GOLD_STACK_ITEM_NAME)
+                    return i;
+            }
+            return -1;
+        }
+
+        private string BuildGoldBreakdownText()
+        {
+            var parts = new List<string>(4);
+            if (m_GoldCountS > 0) parts.Add($"S:{m_GoldCountS}");
+            if (m_GoldCountM > 0) parts.Add($"M:{m_GoldCountM}");
+            if (m_GoldCountL > 0) parts.Add($"L:{m_GoldCountL}");
+            if (m_GoldCountXL > 0) parts.Add($"XL:{m_GoldCountXL}");
+            return parts.Count > 0 ? string.Join(" ", parts) : "0";
+        }
+
+        public bool AddCollectedGold(string tierSizeKey, string displayName, Mesh nuggetMesh, Material nuggetMaterial, float scaleMultiplier)
+        {
+            string key = string.IsNullOrEmpty(tierSizeKey) ? "S" : tierSizeKey.Trim().ToUpperInvariant();
+            if (key == "XL") m_GoldCountXL++;
+            else if (key == "L") m_GoldCountL++;
+            else if (key == "M") m_GoldCountM++;
+            else { key = "S"; m_GoldCountS++; }
+
+            int total = TotalGoldCollected;
+            string slotLabel = $"Emas x{total} ({BuildGoldBreakdownText()})";
+
+            int slotIndex = FindGoldStackSlotIndex();
+            if (slotIndex == -1)
+            {
+                slotIndex = GetFirstEmptySlot();
+            }
+
+            if (slotIndex >= 0)
+            {
+                if (m_Slots[slotIndex].itemGameObject == null && nuggetMesh != null)
+                {
+                    GameObject sampleGo = CreateGrabbableGoldNugget($"Gold_Nugget_{key}", nuggetMesh, nuggetMaterial, scaleMultiplier);
+                    sampleGo.transform.SetParent(storedItemsContainer, false);
+                    sampleGo.SetActive(false);
+                    m_Slots[slotIndex].itemGameObject = sampleGo;
+                    m_Slots[slotIndex].grabInteractable = sampleGo.GetComponent<XRGrabInteractable>();
+                }
+
+                m_Slots[slotIndex].isOccupied = true;
+                m_Slots[slotIndex].itemName = GOLD_STACK_ITEM_NAME;
+                m_Slots[slotIndex].itemDisplayName = slotLabel;
+            }
+
+            PlaySound(storeClip);
+            string toastTitle = string.IsNullOrEmpty(displayName) ? $"Bongkahan Emas ({key})" : displayName;
+            SetStatus($"{toastTitle} tersimpan! Total Emas: {total}");
+            ShowToast($"[+] {toastTitle} -> Tas (Total: {total})");
+            UpdateUI();
+            return true;
+        }
+
+        private GameObject CreateGrabbableGoldNugget(string goName, Mesh mesh, Material mat, float scaleMultiplier)
+        {
+            GameObject go = new GameObject(goName);
+            go.transform.localScale = Vector3.one * Mathf.Max(0.1f, scaleMultiplier);
+
+            if (mesh != null)
+            {
+                go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                var mr = go.AddComponent<MeshRenderer>();
+                mr.sharedMaterial = mat;
+                var mc = go.AddComponent<MeshCollider>();
+                mc.sharedMesh = mesh;
+                mc.convex = true;
+
+                CharacterController cc = FindFirstObjectByType<CharacterController>();
+                if (cc != null) Physics.IgnoreCollision(cc, mc);
+            }
+
+            var rb = go.AddComponent<Rigidbody>();
+            rb.mass = 0.4f;
+            rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+            go.AddComponent<XRGrabInteractable>();
+            go.AddComponent<XRRestingProp>();
+            return go;
+        }
+
         public bool RetrieveItem(int slotIndex)
         {
             if (slotIndex < 0 || slotIndex >= maxSlots) return false;
             if (!m_Slots[slotIndex].isOccupied) return false;
 
             var slot = m_Slots[slotIndex];
+            bool isGoldStack = slot.itemName == GOLD_STACK_ITEM_NAME;
+            bool keepStackAfterPop = isGoldStack && TotalGoldCollected > 1;
+
             GameObject itemGo = slot.itemGameObject;
             XRGrabInteractable grab = slot.grabInteractable;
 
@@ -880,7 +1001,21 @@ namespace ProspectorJourney.Room
                 return false;
             }
 
-            if (grab == null)
+            if (keepStackAfterPop)
+            {
+                itemGo = Instantiate(itemGo);
+                itemGo.name = slot.itemGameObject.name;
+                grab = itemGo.GetComponent<XRGrabInteractable>() ?? itemGo.GetComponentInChildren<XRGrabInteractable>(true);
+                CharacterController cc = FindFirstObjectByType<CharacterController>();
+                if (cc != null)
+                {
+                    foreach (var col in itemGo.GetComponentsInChildren<Collider>(true))
+                    {
+                        if (col != null) Physics.IgnoreCollision(cc, col);
+                    }
+                }
+            }
+            else if (grab == null)
             {
                 grab = itemGo.GetComponent<XRGrabInteractable>() ?? itemGo.GetComponentInChildren<XRGrabInteractable>(true);
                 slot.grabInteractable = grab;
@@ -940,11 +1075,27 @@ namespace ProspectorJourney.Room
             }
 
             string retrievedName = !string.IsNullOrEmpty(slot.itemDisplayName) ? slot.itemDisplayName : FormatDisplayName(slot.itemName);
-            slot.isOccupied = false;
-            slot.itemGameObject = null;
-            slot.grabInteractable = null;
-            slot.itemName = "";
-            slot.itemDisplayName = "";
+            if (isGoldStack)
+            {
+                if (m_GoldCountS > 0) m_GoldCountS--;
+                else if (m_GoldCountM > 0) m_GoldCountM--;
+                else if (m_GoldCountL > 0) m_GoldCountL--;
+                else if (m_GoldCountXL > 0) m_GoldCountXL--;
+            }
+
+            if (keepStackAfterPop && TotalGoldCollected > 0)
+            {
+                slot.itemDisplayName = $"Emas x{TotalGoldCollected} ({BuildGoldBreakdownText()})";
+                retrievedName = "1x Bongkahan Emas";
+            }
+            else
+            {
+                slot.isOccupied = false;
+                slot.itemGameObject = null;
+                slot.grabInteractable = null;
+                slot.itemName = "";
+                slot.itemDisplayName = "";
+            }
 
             PlaySound(retrieveClip);
             SetStatus($"Mengeluarkan {retrievedName} dari Tas.");
@@ -1022,6 +1173,7 @@ namespace ProspectorJourney.Room
             if (s.IndexOf("hammer", StringComparison.OrdinalIgnoreCase) >= 0) return "Palu (Hammer)";
             if (s.IndexOf("bar", StringComparison.OrdinalIgnoreCase) >= 0) return "Batangan Emas (Gold Bar)";
             if (s.IndexOf("pouch", StringComparison.OrdinalIgnoreCase) >= 0) return "Kantong Emas (Gold Pouch)";
+            if (s.IndexOf("nugget_xl", StringComparison.OrdinalIgnoreCase) >= 0) return "Bongkahan Emas Raksasa (XL)";
             if (s.IndexOf("nugget_large", StringComparison.OrdinalIgnoreCase) >= 0) return "Bongkahan Emas Besar";
             if (s.IndexOf("nugget_medium", StringComparison.OrdinalIgnoreCase) >= 0) return "Bongkahan Emas Sedang";
             if (s.IndexOf("nugget_small", StringComparison.OrdinalIgnoreCase) >= 0) return "Bongkahan Emas Kecil";

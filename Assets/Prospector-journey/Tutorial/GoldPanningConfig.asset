@@ -1,0 +1,68 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7959bb407ba60d945adefe15536d9ee0, type: 3}
+  m_Name: GoldPanningConfig
+  m_EditorClassIdentifier: Assembly-CSharp::ProspectorJourney.Tutorial.GoldPanningConfig
+  minScoopDistance: 0.11
+  minScoopSpeed: 0.1
+  groundProbeMargin: 0.11
+  scoopCooldown: 0.35
+  pourMaxHorizontalDistance: 0.3
+  pourMinHeightAbovePan: 0.02
+  pourMaxHeightAbovePan: 0.65
+  pourTiltDotThreshold: 0.45
+  baseSandDrainPerSecond: 0.24
+  minCircleSpeed: 0.08
+  optimalCircleSpeed: 0.38
+  minAngularRateRad: 1.5
+  optimalAngularRateRad: 4.5
+  waterSurfaceGraceHeight: 0.06
+  maxAllowedSpeed: 1.65
+  overspeedGraceTime: 0.1
+  maxAllowedAccel: 14
+  jerkGraceTime: 0.1
+  maxAllowedTiltAngle: 48
+  tiltGraceTime: 0.14
+  goldRevealCollectDelay: 1.4
+  goldFlyDuration: 0.65
+  goldRarities:
+  - size: 0
+    displayName: Bongkahan Emas Kecil (S)
+    weight: 55
+    mesh: {fileID: -2432090755550338912, guid: 9fefe1c8df1c4404d91984740b7302b2, type: 3}
+    material: {fileID: 2100000, guid: 88ca820309a74794180915923f4f7bef, type: 2}
+    scaleMultiplier: 0.9
+    sparkleColor: {r: 1, g: 0.85, b: 0.25, a: 1}
+  - size: 1
+    displayName: Bongkahan Emas Sedang (M)
+    weight: 27
+    mesh: {fileID: -2432090755550338912, guid: 00a8ff594909494418ebbcc2a25a9700, type: 3}
+    material: {fileID: 2100000, guid: 88ca820309a74794180915923f4f7bef, type: 2}
+    scaleMultiplier: 1
+    sparkleColor: {r: 1, g: 0.82, b: 0.2, a: 1}
+  - size: 2
+    displayName: Bongkahan Emas Besar (L)
+    weight: 14
+    mesh: {fileID: -2432090755550338912, guid: fb92bb3a707c0eb47a6a3072f669f8c8, type: 3}
+    material: {fileID: 2100000, guid: 88ca820309a74794180915923f4f7bef, type: 2}
+    scaleMultiplier: 0.85
+    sparkleColor: {r: 1, g: 0.78, b: 0.15, a: 1}
+  - size: 3
+    displayName: Bongkahan Emas Raksasa (XL)
+    weight: 4
+    mesh: {fileID: -2432090755550338912, guid: fb92bb3a707c0eb47a6a3072f669f8c8, type: 3}
+    material: {fileID: 2100000, guid: 5a17567d977074e4f8045965cb78676b, type: 2}
+    scaleMultiplier: 1.38
+    sparkleColor: {r: 1, g: 0.95, b: 0.5, a: 1}
+  minSafeY: -2
+  waterAbandonRespawnDelay: 4
+  maxDriftDistance: 30
