@@ -82,12 +82,20 @@ namespace ProspectorJourney.Tutorial
                 }
             }
 
-            GameObject pier = GameObject.Find("Pond_Pier");
-            if (pier != null)
+            string altAnchorName = GetComponent<GoldPanController>() != null ? "Village_Pan_RecoveryAnchor" : "Village_Shovel_RecoveryAnchor";
+            GameObject altAnchor = GameObject.Find(altAnchorName);
+            if (altAnchor != null)
             {
-                SetHomePose(pier.transform.position + Vector3.up * 0.55f, Quaternion.identity);
+                SetHomePose(altAnchor.transform.position, altAnchor.transform.rotation);
+                return;
             }
-            else
+
+            GameObject dock = GameObject.Find("Village_Panning_Dock") ?? GameObject.Find("Pond_Pier");
+            if (dock != null)
+            {
+                SetHomePose(dock.transform.position + Vector3.up * 0.55f, Quaternion.identity);
+            }
+            else if (!WaterSurfaceVolume.IsPointInWater(transform.position, 0.1f, 0.05f, out _))
             {
                 SetHomePose(transform.position, transform.rotation);
             }
@@ -101,7 +109,10 @@ namespace ProspectorJourney.Tutorial
                 return;
             }
 
-            float minSafeY = config != null ? config.minSafeY : -2.0f;
+            ResolveFallbackAnchorIfNeeded();
+
+            float baseMinSafeY = config != null ? config.minSafeY : -2.0f;
+            float minSafeY = m_HasHomePose ? Mathf.Min(baseMinSafeY, m_HomePosition.y - 3.5f) : baseMinSafeY;
             float waterDelay = config != null ? config.waterAbandonRespawnDelay : 4.0f;
             float maxDrift = config != null ? config.maxDriftDistance : 30.0f;
 
@@ -126,7 +137,6 @@ namespace ProspectorJourney.Tutorial
                 m_SubmergedTimer = 0f;
             }
 
-            ResolveFallbackAnchorIfNeeded();
             if (m_HasHomePose && Vector3.Distance(transform.position, m_HomePosition) > maxDrift)
             {
                 Camera cam = Camera.main;

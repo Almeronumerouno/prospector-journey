@@ -7,7 +7,9 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.XR.Interaction.Toolkit;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
+using UnityEngine.XR.Interaction.Toolkit.Locomotion.Teleportation;
 using UnityEngine.XR.Interaction.Toolkit.Transformers;
+using ProspectorJourney.Gameplay;
 
 namespace ProspectorJourney.Tutorial.Editor
 {
@@ -37,6 +39,7 @@ namespace ProspectorJourney.Tutorial.Editor
         private const string NuggetLargePath = "Assets/Prospector-journey/Room/Models/Gold_Nugget_Large.obj";
 
         private const string AudioCourseFxFolder = "Assets/Assets-meet3/_Course Library/Audio/FX";
+        private const string RiverFlowLoopPath = "Assets/Prospector-journey/Gameplay/Audio/SFX_River_Flow_Loop.wav";
 
         [MenuItem("ProspectorJourney/Tutorial/Build & Wire Gold Panning Gameplay")]
         public static void BuildAllFromMenu()
@@ -393,6 +396,7 @@ namespace ProspectorJourney.Tutorial.Editor
                 soScoop.FindProperty("audioSource").objectReferenceValue = sfxSource;
                 soScoop.FindProperty("scrapeClip").objectReferenceValue = scrapeClip;
                 soScoop.FindProperty("pourClip").objectReferenceValue = pourClip;
+                soScoop.FindProperty("waterSplashClip").objectReferenceValue = AssetDatabase.LoadAssetAtPath<AudioClip>(AudioCourseFxFolder + "/SFX_Liquid_Splash.ogg");
                 soScoop.ApplyModifiedPropertiesWithoutUndo();
 
                 ToolRespawnGuard respawn = root.AddComponent<ToolRespawnGuard>();
@@ -690,28 +694,12 @@ namespace ProspectorJourney.Tutorial.Editor
                 Debug.LogWarning("[TutorialGameplayBuilder] Stored_Items_Container not found!");
             }
 
-            // 3. Ensure Tutorial_Grabbable_Props & upgrade Tutorial_GoldPan + place 1 spare Pier test set + recovery anchors
+            // 3. Ensure Tutorial_Grabbable_Props & remove legacy stray lawn pan + place 1 spare Pier test set + recovery anchors
             GameObject propsGroup = GameObject.Find("Tutorial_Grabbable_Props");
             if (propsGroup == null)
                 propsGroup = new GameObject("Tutorial_Grabbable_Props");
 
-            Transform oldTutorialPan = propsGroup.transform.Find("Tutorial_GoldPan");
-            Vector3 oldPanPos = new Vector3(5.80f, 0.50f, 17.20f);
-            Quaternion oldPanRot = Quaternion.Euler(0f, 40f, 0f);
-            Vector3 oldPanScale = Vector3.one * 0.80f;
-            if (oldTutorialPan != null)
-            {
-                oldPanPos = oldTutorialPan.position;
-                oldPanRot = oldTutorialPan.rotation;
-                oldPanScale = oldTutorialPan.localScale;
-                UnityEngine.Object.DestroyImmediate(oldTutorialPan.gameObject);
-            }
-
-            GameObject worldPan = (GameObject)PrefabUtility.InstantiatePrefab(panPrefab, propsGroup.transform);
-            worldPan.name = "Tutorial_GoldPan";
-            worldPan.transform.position = oldPanPos;
-            worldPan.transform.rotation = oldPanRot;
-            worldPan.transform.localScale = oldPanScale;
+            DestroyChildIfExists(propsGroup.transform, "Tutorial_GoldPan");
 
             // Remove old spare/anchor instances to stay idempotent
             DestroyChildIfExists(propsGroup.transform, "Tutorial_Pier_GoldPan");
@@ -745,8 +733,125 @@ namespace ProspectorJourney.Tutorial.Editor
             pierShovel.transform.localScale = Vector3.one * 3f;
             BindRecoveryAnchor(pierShovel, shovelAnchor);
 
+            ApplyTutorialPondAndPierPolishInternal(pierDeckY);
+
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene);
+        }
+
+        public static void ApplyTutorialPondAndPierPolish()
+        {
+            Scene scene = SceneManager.GetActiveScene();
+            if (!scene.IsValid() || scene.path != TutorialScenePath)
+                scene = EditorSceneManager.OpenScene(TutorialScenePath, OpenSceneMode.Single);
+
+            GameObject propsGroup = GameObject.Find("Tutorial_Grabbable_Props");
+            if (propsGroup != null)
+                DestroyChildIfExists(propsGroup.transform, "Tutorial_GoldPan");
+
+            float pierDeckY = ProbeSurfaceY(new Vector3(7.92f, 3.0f, 0.42f), "Pond_Pier", 0.440f);
+            ApplyTutorialPondAndPierPolishInternal(pierDeckY);
+
+            EditorSceneManager.MarkSceneDirty(scene);
+            EditorSceneManager.SaveScene(scene);
+        }
+
+        private static void ApplyTutorialPondAndPierPolishInternal(float pierDeckY)
+        {
+            // A. Natural pond ambient audio tracking closest pond shoreline
+            GameObject pondRoot = GameObject.Find("[Tutorial_Pond]");
+            GameObject waterGo = GameObject.Find("Pond_Water_Surface");
+            GameObject pondAudioGo = GameObject.Find("Pond_Audio");
+            AudioClip riverFlowClip = AssetDatabase.LoadAssetAtPath<AudioClip>(RiverFlowLoopPath);
+            AudioClip splashClip = AssetDatabase.LoadAssetAtPath<AudioClip>(AudioCourseFxFolder + "/SFX_Liquid_Splash.ogg");
+            AudioClip wadingLoopClip = AssetDatabase.LoadAssetAtPath<AudioClip>(AudioCourseFxFolder + "/SFX_Loop_Liquid_Pour.ogg");
+
+            if (pondAudioGo != null)
+            {
+                AudioSource pondSrc = pondAudioGo.GetComponent<AudioSource>();
+                if (pondSrc != null)
+                {
+                    if (riverFlowClip != null) pondSrc.clip = riverFlowClip;
+                    pondSrc.loop = true;
+                    pondSrc.playOnAwake = true;
+                    pondSrc.volume = 0.22f;
+                    pondSrc.spatialBlend = 0.85f;
+                    pondSrc.minDistance = 2.5f;
+                    pondSrc.maxDistance = 20f;
+                    pondSrc.rolloffMode = AudioRolloffMode.Logarithmic;
+
+                    if (waterGo != null)
+                    {
+                        RiverAmbientAudio amb = waterGo.GetComponent<RiverAmbientAudio>() ?? waterGo.AddComponent<RiverAmbientAudio>();
+                        SerializedObject ambSo = new SerializedObject(amb);
+                        ambSo.FindProperty("riverAudioSource").objectReferenceValue = pondSrc;
+                        ambSo.ApplyModifiedPropertiesWithoutUndo();
+                    }
+                }
+            }
+
+            // B. Pond wading audio + fall-safety respawn net on [Tutorial_Pond]
+            if (pondRoot != null)
+            {
+                DestroyChildIfExists(pondRoot.transform, "Tutorial_Player_SafeAnchor");
+                DestroyChildIfExists(pondRoot.transform, "Tutorial_Wading_OneShot_Audio");
+                DestroyChildIfExists(pondRoot.transform, "Tutorial_Wading_Loop_Audio");
+
+                GameObject safeAnchor = new GameObject("Tutorial_Player_SafeAnchor");
+                safeAnchor.transform.SetParent(pondRoot.transform, false);
+                safeAnchor.transform.position = new Vector3(8.55f, pierDeckY, -0.45f);
+
+                GameObject oneShotGo = new GameObject("Tutorial_Wading_OneShot_Audio");
+                oneShotGo.transform.SetParent(pondRoot.transform, false);
+                oneShotGo.transform.position = safeAnchor.transform.position;
+                AudioSource oneShotSrc = oneShotGo.AddComponent<AudioSource>();
+                oneShotSrc.playOnAwake = false;
+                oneShotSrc.loop = false;
+                oneShotSrc.spatialBlend = 0.35f;
+                oneShotSrc.minDistance = 1f;
+                oneShotSrc.maxDistance = 12f;
+
+                GameObject loopGo = new GameObject("Tutorial_Wading_Loop_Audio");
+                loopGo.transform.SetParent(pondRoot.transform, false);
+                loopGo.transform.position = safeAnchor.transform.position;
+                AudioSource loopSrc = loopGo.AddComponent<AudioSource>();
+                loopSrc.clip = wadingLoopClip;
+                loopSrc.playOnAwake = false;
+                loopSrc.loop = true;
+                loopSrc.volume = 0f;
+                loopSrc.spatialBlend = 0.35f;
+                loopSrc.minDistance = 1f;
+                loopSrc.maxDistance = 12f;
+
+                RiverWadingAndSafety safety = pondRoot.GetComponent<RiverWadingAndSafety>() ?? pondRoot.AddComponent<RiverWadingAndSafety>();
+                SerializedObject sSo = new SerializedObject(safety);
+                sSo.FindProperty("safeReturnAnchor").objectReferenceValue = safeAnchor.transform;
+                sSo.FindProperty("minSafePlayerY").floatValue = -3.0f;
+                sSo.FindProperty("oneShotSource").objectReferenceValue = oneShotSrc;
+                sSo.FindProperty("wadingLoopSource").objectReferenceValue = loopSrc;
+                sSo.FindProperty("splashClip").objectReferenceValue = splashClip;
+                sSo.ApplyModifiedPropertiesWithoutUndo();
+            }
+
+            // C. Enable teleportation directly onto Pond_Pier deck (deck collider only, not lantern/crate children)
+            GameObject pierGo = GameObject.Find("Pond_Pier");
+            if (pierGo != null)
+            {
+                Collider deckCol = pierGo.GetComponent<Collider>();
+                TeleportationArea tpArea = pierGo.GetComponent<TeleportationArea>() ?? pierGo.AddComponent<TeleportationArea>();
+                tpArea.interactionLayers = 1 << 31; // Matches Environment2 TeleportationArea (-2147483648)
+                if (deckCol != null)
+                {
+                    tpArea.colliders.Clear();
+                    tpArea.colliders.Add(deckCol);
+                }
+
+                FlatGroundTeleportFilter flt = pierGo.GetComponent<FlatGroundTeleportFilter>() ?? pierGo.AddComponent<FlatGroundTeleportFilter>();
+                SerializedObject fSo = new SerializedObject(flt);
+                fSo.FindProperty("maxSlopeAngle").floatValue = 36f;
+                fSo.FindProperty("minWalkableY").floatValue = -0.5f;
+                fSo.ApplyModifiedPropertiesWithoutUndo();
+            }
         }
 
         private static void ReplaceStoredTool(Transform container, string targetName, GameObject prefab, int siblingIndex, Vector3 localScale)

@@ -95,7 +95,7 @@ namespace ProspectorJourney.Room
             if (kb.digit8Key.wasPressedThisFrame) GrabProp("tool-axe");
             if (kb.digit9Key.wasPressedThisFrame) GrabProp("Remote");
             if (kb.uKey.wasPressedThisFrame) GrabTwoHanded("tool-pickaxe");
-            if (kb.iKey.wasPressedThisFrame) GrabTwoHanded("tool-shovel");
+            if (kb.fKey.wasPressedThisFrame) GrabTwoHanded("tool-shovel"); // Avoid 'I' conflict with XR Simulator teleport/thumbstick
             if (kb.oKey.wasPressedThisFrame) GrabTwoHanded("tool-axe");
             if (kb.digit0Key.wasPressedThisFrame) DropCurrent();
 

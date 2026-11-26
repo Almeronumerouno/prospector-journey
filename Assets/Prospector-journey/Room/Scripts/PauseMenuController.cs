@@ -35,13 +35,16 @@ namespace ProspectorJourney.UI
         [SerializeField] private Button btnGameOptions;
         [SerializeField] private Button btnQuit;
 
-        [Header("Game Options UI (Turn & Locomotion)")]
+        [Header("Game Options UI (Turn, Locomotion & Audio)")]
         [SerializeField] private TextMeshProUGUI turnTypeText;
         [SerializeField] private TextMeshProUGUI locomotionTypeText;
+        [SerializeField] private TextMeshProUGUI audioVolumeText;
         [SerializeField] private Button turnPrevButton;
         [SerializeField] private Button turnNextButton;
         [SerializeField] private Button locomotionPrevButton;
         [SerializeField] private Button locomotionNextButton;
+        [SerializeField] private Button audioPrevButton;
+        [SerializeField] private Button audioNextButton;
         [SerializeField] private Button saveAndExitButton;
 
         [Header("Spatial VR Follow Settings")]
@@ -70,6 +73,7 @@ namespace ProspectorJourney.UI
 
         private TurnTypeOption currentTurnType = TurnTypeOption.Snap;
         private LocomotionTypeOption currentLocomotionType = LocomotionTypeOption.Teleport;
+        private int currentAudioPercent = 100;
 
         private Vector3 currentHorizontalFacing = Vector3.forward;
         private bool isCatchingUp = false;
@@ -247,6 +251,7 @@ namespace ProspectorJourney.UI
 
         public void OnBackFromSettings()
         {
+            LoadSettings();
             PlayClickSound();
             if (settingsPanel != null) settingsPanel.SetActive(false);
             if (pausePanel != null) pausePanel.SetActive(true);
@@ -254,13 +259,16 @@ namespace ProspectorJourney.UI
 
         public void OnSaveAndExitSettings()
         {
+            float vol = currentAudioPercent / 100f;
             PlayerPrefs.SetInt("VR_TurnType", (int)currentTurnType);
             PlayerPrefs.SetInt("VR_LocomotionType", (int)currentLocomotionType);
             PlayerPrefs.SetInt("VR_SnapTurn", currentTurnType == TurnTypeOption.Snap ? 1 : 0);
+            PlayerPrefs.SetFloat("Audio_Volume", vol);
             PlayerPrefs.Save();
 
+            AudioListener.volume = vol;
             PlayClickSound();
-            Debug.Log($"[PauseMenuController] Saved Game Options: Turn={currentTurnType}, Locomotion={currentLocomotionType}");
+            Debug.Log($"[PauseMenuController] Saved Game Options: Turn={currentTurnType}, Locomotion={currentLocomotionType}, Audio={currentAudioPercent}%");
 
             // Apply immediately to rig
             var rig = GameObject.Find("XR Origin (XR Rig)");
@@ -320,6 +328,24 @@ namespace ProspectorJourney.UI
             CycleLocomotionType(1);
         }
 
+        public void OnAudioVolumePrev()
+        {
+            StepAudioVolume(-10);
+        }
+
+        public void OnAudioVolumeNext()
+        {
+            StepAudioVolume(10);
+        }
+
+        private void StepAudioVolume(int deltaPercent)
+        {
+            currentAudioPercent = Mathf.Clamp(currentAudioPercent + deltaPercent, 0, 100);
+            AudioListener.volume = currentAudioPercent / 100f;
+            UpdateOptionsUI();
+            PlayClickSound();
+        }
+
         private void CycleTurnType(int dir)
         {
             int total = 2; // Snap (0), Continuous (1)
@@ -353,12 +379,20 @@ namespace ProspectorJourney.UI
             {
                 locomotionTypeText.text = currentLocomotionType == LocomotionTypeOption.Teleport ? "TELEPORT" : "CONTINUOUS";
             }
+
+            if (audioVolumeText != null)
+            {
+                audioVolumeText.text = currentAudioPercent <= 0 ? "MUTE" : $"{currentAudioPercent}%";
+            }
         }
 
         private void LoadSettings()
         {
             currentTurnType = (TurnTypeOption)PlayerPrefs.GetInt("VR_TurnType", PlayerPrefs.GetInt("VR_SnapTurn", 1) == 1 ? 0 : 1);
             currentLocomotionType = (LocomotionTypeOption)PlayerPrefs.GetInt("VR_LocomotionType", 1);
+            float vol = Mathf.Clamp01(PlayerPrefs.GetFloat("Audio_Volume", 1f));
+            currentAudioPercent = Mathf.Clamp(Mathf.RoundToInt(vol * 10f) * 10, 0, 100);
+            AudioListener.volume = currentAudioPercent / 100f;
             UpdateOptionsUI();
         }
         #endregion
@@ -489,6 +523,13 @@ namespace ProspectorJourney.UI
         #region Button Binding
         private void BindButtons()
         {
+            if (settingsPanel != null)
+            {
+                if (audioPrevButton == null) audioPrevButton = FindButtonByName(settingsPanel.transform, "Btn_AudioPrev");
+                if (audioNextButton == null) audioNextButton = FindButtonByName(settingsPanel.transform, "Btn_AudioNext");
+                if (audioVolumeText == null) audioVolumeText = FindTextByName(settingsPanel.transform, "Text_AudioValue");
+            }
+
             BindClick(btnResume, ResumeGame);
             BindClick(btnGameOptions, OnClickGameOptions);
             BindClick(btnQuit, OnClickQuitToMainMenu);
@@ -497,7 +538,25 @@ namespace ProspectorJourney.UI
             BindClick(turnNextButton, OnTurnTypeNext);
             BindClick(locomotionPrevButton, OnLocomotionTypePrev);
             BindClick(locomotionNextButton, OnLocomotionTypeNext);
+            BindClick(audioPrevButton, OnAudioVolumePrev);
+            BindClick(audioNextButton, OnAudioVolumeNext);
             BindClick(saveAndExitButton, OnSaveAndExitSettings);
+        }
+
+        private static Button FindButtonByName(Transform root, string buttonName)
+        {
+            if (root == null) return null;
+            foreach (var b in root.GetComponentsInChildren<Button>(true))
+                if (b.gameObject.name == buttonName) return b;
+            return null;
+        }
+
+        private static TextMeshProUGUI FindTextByName(Transform root, string textName)
+        {
+            if (root == null) return null;
+            foreach (var t in root.GetComponentsInChildren<TextMeshProUGUI>(true))
+                if (t.gameObject.name == textName) return t;
+            return null;
         }
 
         private static void BindClick(Button btn, UnityEngine.Events.UnityAction action)

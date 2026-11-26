@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using UnityEngine.InputSystem;
 using TMPro;
@@ -104,6 +105,34 @@ namespace ProspectorJourney.Room
         private int m_GoldCountL;
         private int m_GoldCountXL;
 
+        // Session-level gold state shared across gameplay scenes (e.g., Village <-> Cabin Room); skipped in Tutorial scenes.
+        private static int s_SessionGoldS;
+        private static int s_SessionGoldM;
+        private static int s_SessionGoldL;
+        private static int s_SessionGoldXL;
+        private static Mesh s_SessionNuggetMesh;
+        private static Material s_SessionNuggetMaterial;
+        private static float s_SessionNuggetScale = 0.45f;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetSessionGold()
+        {
+            s_SessionGoldS = 0;
+            s_SessionGoldM = 0;
+            s_SessionGoldL = 0;
+            s_SessionGoldXL = 0;
+            s_SessionNuggetMesh = null;
+            s_SessionNuggetMaterial = null;
+            s_SessionNuggetScale = 0.45f;
+        }
+
+        private static bool ShouldPersistGoldInCurrentScene()
+        {
+            string sceneName = SceneManager.GetActiveScene().name;
+            return string.IsNullOrEmpty(sceneName) ||
+                   sceneName.IndexOf("Tutorial", StringComparison.OrdinalIgnoreCase) < 0;
+        }
+
         public int GoldCountS => m_GoldCountS;
         public int GoldCountM => m_GoldCountM;
         public int GoldCountL => m_GoldCountL;
@@ -175,6 +204,7 @@ namespace ProspectorJourney.Room
             FindInteractors();
             SetupUIEvents();
             InitializePreStoredItems();
+            RestoreSessionGoldIfNeeded();
             UpdateUI();
 
             // Start closed
@@ -377,8 +407,8 @@ namespace ProspectorJourney.Room
                     QuickStoreHeldItem();
                 }
 
-                // 'I' or 'Tab' toggles the satchel UI to view or retrieve items
-                if (kb.iKey.wasPressedThisFrame || kb.tabKey.wasPressedThisFrame)
+                // 'B' (Bag) or 'Tab' toggles the satchel UI (avoid 'I' which conflicts with XR Simulator teleport/thumbstick)
+                if (kb.bKey.wasPressedThisFrame || kb.tabKey.wasPressedThisFrame)
                 {
                     ToggleInventory();
                 }
@@ -949,11 +979,75 @@ namespace ProspectorJourney.Room
             }
 
             PlaySound(storeClip);
+            SyncSessionGold(nuggetMesh, nuggetMaterial, scaleMultiplier);
             string toastTitle = string.IsNullOrEmpty(displayName) ? $"Bongkahan Emas ({key})" : displayName;
             SetStatus($"{toastTitle} tersimpan! Total Emas: {total}");
             ShowToast($"[+] {toastTitle} -> Tas (Total: {total})");
             UpdateUI();
             return true;
+        }
+
+        private void SyncSessionGold(Mesh nuggetMesh = null, Material nuggetMaterial = null, float scaleMultiplier = 0f)
+        {
+            if (!ShouldPersistGoldInCurrentScene()) return;
+
+            s_SessionGoldS = m_GoldCountS;
+            s_SessionGoldM = m_GoldCountM;
+            s_SessionGoldL = m_GoldCountL;
+            s_SessionGoldXL = m_GoldCountXL;
+            if (nuggetMesh != null) s_SessionNuggetMesh = nuggetMesh;
+            if (nuggetMaterial != null) s_SessionNuggetMaterial = nuggetMaterial;
+            if (scaleMultiplier > 0f) s_SessionNuggetScale = Mathf.Max(0.1f, scaleMultiplier);
+        }
+
+        private void RestoreSessionGoldIfNeeded()
+        {
+            if (!ShouldPersistGoldInCurrentScene()) return;
+
+            int sessionTotal = s_SessionGoldS + s_SessionGoldM + s_SessionGoldL + s_SessionGoldXL;
+            if (sessionTotal <= 0 || TotalGoldCollected > 0 || m_Slots == null) return;
+
+            m_GoldCountS = s_SessionGoldS;
+            m_GoldCountM = s_SessionGoldM;
+            m_GoldCountL = s_SessionGoldL;
+            m_GoldCountXL = s_SessionGoldXL;
+
+            int slotIndex = FindGoldStackSlotIndex();
+            if (slotIndex == -1) slotIndex = GetFirstEmptySlot();
+            if (slotIndex < 0) return;
+
+            Mesh mesh = s_SessionNuggetMesh;
+            Material mat = s_SessionNuggetMaterial;
+            float scale = s_SessionNuggetScale;
+            if (mesh == null)
+            {
+                GameObject tmp = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                mesh = tmp.GetComponent<MeshFilter>()?.sharedMesh;
+                Destroy(tmp);
+                scale = 0.06f;
+            }
+            if (mat == null)
+            {
+                Shader sh = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+                if (sh != null)
+                {
+                    mat = new Material(sh);
+                    mat.color = new Color(0.95f, 0.76f, 0.22f, 1f);
+                }
+            }
+
+            if (m_Slots[slotIndex].itemGameObject == null && mesh != null)
+            {
+                GameObject sampleGo = CreateGrabbableGoldNugget("Gold_Nugget_Restored", mesh, mat, scale);
+                sampleGo.transform.SetParent(storedItemsContainer, false);
+                sampleGo.SetActive(false);
+                m_Slots[slotIndex].itemGameObject = sampleGo;
+                m_Slots[slotIndex].grabInteractable = sampleGo.GetComponent<XRGrabInteractable>();
+            }
+
+            m_Slots[slotIndex].isOccupied = true;
+            m_Slots[slotIndex].itemName = GOLD_STACK_ITEM_NAME;
+            m_Slots[slotIndex].itemDisplayName = $"Emas x{TotalGoldCollected} ({BuildGoldBreakdownText()})";
         }
 
         private GameObject CreateGrabbableGoldNugget(string goName, Mesh mesh, Material mat, float scaleMultiplier)
@@ -1021,11 +1115,7 @@ namespace ProspectorJourney.Room
                 slot.grabInteractable = grab;
             }
 
-            // 1. Reactivate GameObject
-            itemGo.transform.SetParent(null);
-            itemGo.SetActive(true);
-
-            // 2. Position near player's hand or in front of inventory slot
+            // 1. Resolve spawn pose near player's free hand or inventory panel BEFORE activating item
             FindInteractors();
             NearFarInteractor targetHand = null;
             if (rightNearFar != null && !rightNearFar.hasSelection) targetHand = rightNearFar;
@@ -1055,8 +1145,20 @@ namespace ProspectorJourney.Room
                 spawnRot = transform.rotation;
             }
 
-            itemGo.transform.position = spawnPos;
-            itemGo.transform.rotation = spawnRot;
+            // 2. Position BEFORE activating so Awake/OnEnable and physics colliders never see container origin (0,0,0)
+            itemGo.transform.SetParent(null);
+            itemGo.transform.SetPositionAndRotation(spawnPos, spawnRot);
+            itemGo.SetActive(true);
+
+            // Prevent retrieved tools/items from snagging on the player's CharacterController body capsule
+            CharacterController playerCc = FindFirstObjectByType<CharacterController>();
+            if (playerCc != null)
+            {
+                foreach (var col in itemGo.GetComponentsInChildren<Collider>(true))
+                {
+                    if (col != null) Physics.IgnoreCollision(playerCc, col);
+                }
+            }
 
             var rb = itemGo.GetComponent<Rigidbody>();
             if (rb != null)
@@ -1064,14 +1166,22 @@ namespace ProspectorJourney.Room
                 rb.isKinematic = false;
                 rb.useGravity = true;
                 rb.constraints = RigidbodyConstraints.None;
+                rb.position = spawnPos;
+                rb.rotation = spawnRot;
                 rb.linearVelocity = Vector3.zero;
                 rb.angularVelocity = Vector3.zero;
             }
+            Physics.SyncTransforms();
 
-            // 3. Attempt to auto-grab if hand is free
+            // 3. Auto-grab directly into hand (force Near attach so active far-ray does not lock item meters away)
             if (grab != null && targetHand != null && interactionManager != null)
             {
+                var prevFarMode = targetHand.farAttachMode;
+                targetHand.farAttachMode = UnityEngine.XR.Interaction.Toolkit.Attachment.InteractorFarAttachMode.Near;
+                targetHand.interactionAttachController?.ResetOffset();
                 interactionManager.SelectEnter((IXRSelectInteractor)targetHand, (IXRSelectInteractable)grab);
+                targetHand.interactionAttachController?.ResetOffset();
+                targetHand.farAttachMode = prevFarMode;
             }
 
             string retrievedName = !string.IsNullOrEmpty(slot.itemDisplayName) ? slot.itemDisplayName : FormatDisplayName(slot.itemName);
@@ -1081,6 +1191,7 @@ namespace ProspectorJourney.Room
                 else if (m_GoldCountM > 0) m_GoldCountM--;
                 else if (m_GoldCountL > 0) m_GoldCountL--;
                 else if (m_GoldCountXL > 0) m_GoldCountXL--;
+                SyncSessionGold();
             }
 
             if (keepStackAfterPop && TotalGoldCollected > 0)

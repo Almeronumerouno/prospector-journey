@@ -29,6 +29,8 @@ namespace ProspectorJourney.UI
 
         public static void ApplyCurrentSettings()
         {
+            AudioListener.volume = Mathf.Clamp01(PlayerPrefs.GetFloat("Audio_Volume", 1f));
+
             var rig = GameObject.Find("XR Origin (XR Rig)");
             if (rig == null)
             {
@@ -48,6 +50,7 @@ namespace ProspectorJourney.UI
 
         public static void ApplySettingsToRig(GameObject rigObject)
         {
+            AudioListener.volume = Mathf.Clamp01(PlayerPrefs.GetFloat("Audio_Volume", 1f));
             if (rigObject == null) return;
 
             int turnType = PlayerPrefs.GetInt("VR_TurnType", PlayerPrefs.GetInt("VR_SnapTurn", 1) == 1 ? 0 : 1);

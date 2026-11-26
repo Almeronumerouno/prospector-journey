@@ -32,13 +32,16 @@ namespace ProspectorJourney.UI
         [SerializeField] private Toggle vignetteToggle;
         [SerializeField] private Slider volumeSlider;
 
-        [Header("Game Options UI (Turn & Locomotion)")]
+        [Header("Game Options UI (Turn, Locomotion & Audio)")]
         [SerializeField] private TextMeshProUGUI turnTypeText;
         [SerializeField] private TextMeshProUGUI locomotionTypeText;
+        [SerializeField] private TextMeshProUGUI audioVolumeText;
         [SerializeField] private Button turnPrevButton;
         [SerializeField] private Button turnNextButton;
         [SerializeField] private Button locomotionPrevButton;
         [SerializeField] private Button locomotionNextButton;
+        [SerializeField] private Button audioPrevButton;
+        [SerializeField] private Button audioNextButton;
         [SerializeField] private Button saveAndExitButton;
 
         [Header("Main Menu Navigation Buttons (Auto-Bound)")]
@@ -56,6 +59,7 @@ namespace ProspectorJourney.UI
 
         private TurnTypeOption currentTurnType = TurnTypeOption.Snap;
         private LocomotionTypeOption currentLocomotionType = LocomotionTypeOption.Continuous;
+        private int currentAudioPercent = 100;
 
         [Header("VR Lazy Follow Settings")]
         [Tooltip("Enable smooth VR follow that stays at eye height and respects horizontal gaze.")]
@@ -217,7 +221,13 @@ namespace ProspectorJourney.UI
         public void OnClickStartExpedition()
         {
             PlayClickSound();
-            Debug.Log($"[Prospector Journey] Start Expedition to {mainGameScene} is COMING SOON!");
+            if (string.IsNullOrEmpty(mainGameScene))
+            {
+                Debug.LogWarning("[Prospector Journey] mainGameScene belum diset!");
+                return;
+            }
+            Debug.Log($"[Prospector Journey] Loading main gameplay scene: {mainGameScene}");
+            SceneManager.LoadSceneAsync(mainGameScene);
         }
 
         public void OnClickTutorial()
@@ -284,6 +294,26 @@ namespace ProspectorJourney.UI
             CycleLocomotionType(1);
         }
 
+        public void OnAudioVolumePrev()
+        {
+            StepAudioVolume(-10);
+        }
+
+        public void OnAudioVolumeNext()
+        {
+            StepAudioVolume(10);
+        }
+
+        private void StepAudioVolume(int deltaPercent)
+        {
+            currentAudioPercent = Mathf.Clamp(currentAudioPercent + deltaPercent, 0, 100);
+            float vol = currentAudioPercent / 100f;
+            AudioListener.volume = vol;
+            if (volumeSlider != null) volumeSlider.value = vol;
+            UpdateOptionsUI();
+            PlayClickSound();
+        }
+
         private void CycleTurnType(int dir)
         {
             int total = 2; // Snap (0), Continuous (1)
@@ -308,16 +338,19 @@ namespace ProspectorJourney.UI
 
         public void OnSaveAndExitSettings()
         {
+            float vol = currentAudioPercent / 100f;
             PlayerPrefs.SetInt("VR_TurnType", (int)currentTurnType);
             PlayerPrefs.SetInt("VR_LocomotionType", (int)currentLocomotionType);
             PlayerPrefs.SetInt("VR_SnapTurn", currentTurnType == TurnTypeOption.Snap ? 1 : 0);
+            PlayerPrefs.SetFloat("Audio_Volume", vol);
             PlayerPrefs.Save();
 
-            // Apply immediately to rig
+            // Apply immediately to rig & master audio
+            AudioListener.volume = vol;
             ProspectorJourney.UI.VRSettingsApplier.ApplyCurrentSettings();
 
             PlayClickSound();
-            Debug.Log($"[Prospector Journey] Saved Game Options: Turn={currentTurnType}, Locomotion={currentLocomotionType}");
+            Debug.Log($"[Prospector Journey] Saved Game Options: Turn={currentTurnType}, Locomotion={currentLocomotionType}, Audio={currentAudioPercent}%");
             ShowPanel(mainPanel);
         }
 
@@ -331,6 +364,11 @@ namespace ProspectorJourney.UI
             if (locomotionTypeText != null)
             {
                 locomotionTypeText.text = currentLocomotionType == LocomotionTypeOption.Teleport ? "TELEPORT" : "CONTINUOUS";
+            }
+
+            if (audioVolumeText != null)
+            {
+                audioVolumeText.text = currentAudioPercent <= 0 ? "MUTE" : $"{currentAudioPercent}%";
             }
         }
         #endregion
@@ -376,11 +414,12 @@ namespace ProspectorJourney.UI
                 vignetteToggle.isOn = PlayerPrefs.GetInt("VR_Vignette", 1) == 1;
             }
 
-            float vol = PlayerPrefs.GetFloat("Audio_Volume", 1f);
-            AudioListener.volume = vol;
+            float vol = Mathf.Clamp01(PlayerPrefs.GetFloat("Audio_Volume", 1f));
+            currentAudioPercent = Mathf.Clamp(Mathf.RoundToInt(vol * 10f) * 10, 0, 100);
+            AudioListener.volume = currentAudioPercent / 100f;
             if (volumeSlider != null)
             {
-                volumeSlider.value = vol;
+                volumeSlider.value = AudioListener.volume;
             }
 
             UpdateOptionsUI();
@@ -416,11 +455,14 @@ namespace ProspectorJourney.UI
                 if (turnNextButton == null) turnNextButton = FindButtonByName(settingsPanel.transform, "Btn_TurnNext");
                 if (locomotionPrevButton == null) locomotionPrevButton = FindButtonByName(settingsPanel.transform, "Btn_LocoPrev");
                 if (locomotionNextButton == null) locomotionNextButton = FindButtonByName(settingsPanel.transform, "Btn_LocoNext");
+                if (audioPrevButton == null) audioPrevButton = FindButtonByName(settingsPanel.transform, "Btn_AudioPrev");
+                if (audioNextButton == null) audioNextButton = FindButtonByName(settingsPanel.transform, "Btn_AudioNext");
                 if (saveAndExitButton == null) saveAndExitButton = FindButtonByName(settingsPanel.transform, "Btn_SaveAndExit");
                 if (saveAndExitButton == null) saveAndExitButton = FindButtonByName(settingsPanel.transform, "Btn_BackFromSettings");
 
                 if (turnTypeText == null) turnTypeText = FindTextByName(settingsPanel.transform, "Text_TurnValue");
                 if (locomotionTypeText == null) locomotionTypeText = FindTextByName(settingsPanel.transform, "Text_LocoValue");
+                if (audioVolumeText == null) audioVolumeText = FindTextByName(settingsPanel.transform, "Text_AudioValue");
             }
 
             // Hook up listeners reliably
@@ -438,6 +480,8 @@ namespace ProspectorJourney.UI
             BindClick(turnNextButton, OnTurnTypeNext);
             BindClick(locomotionPrevButton, OnLocomotionTypePrev);
             BindClick(locomotionNextButton, OnLocomotionTypeNext);
+            BindClick(audioPrevButton, OnAudioVolumePrev);
+            BindClick(audioNextButton, OnAudioVolumeNext);
             BindClick(saveAndExitButton, OnSaveAndExitSettings);
         }
 

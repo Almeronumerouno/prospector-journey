@@ -445,6 +445,7 @@ MonoBehaviour:
   audioSource: {fileID: 3251559650594081825}
   scrapeClip: {fileID: 8300000, guid: 4f445e51c153ba24c88d3df85979f6d0, type: 3}
   pourClip: {fileID: 8300000, guid: b4cf3362c1bc620479d86acb69e6d126, type: 3}
+  waterSplashClip: {fileID: 8300000, guid: 7bb57394759014e20b218cf8f8040440, type: 3}
 --- !u!114 &831489733676079253
 MonoBehaviour:
   m_ObjectHideFlags: 0

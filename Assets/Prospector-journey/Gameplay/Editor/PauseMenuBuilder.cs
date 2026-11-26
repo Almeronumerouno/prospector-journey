@@ -12,6 +12,8 @@ namespace ProspectorJourney.UI.Editor
     {
         private const string RoomScenePath = "Assets/Prospector-journey/Room/Room scene.unity";
         private const string TutorialScenePath = "Assets/Prospector-journey/Tutorial/Tutorial scene.unity";
+        private const string VillageScenePath = "Assets/Prospector-journey/Gameplay/Village.unity";
+        private const string RoomGameplayScenePath = "Assets/Prospector-journey/Gameplay/room gameplay scene.unity";
         private const string FontPath = "Assets/TextMesh Pro/Examples & Extras/Resources/Fonts & Materials/Oswald Bold SDF.asset";
         private const string HoverClipPath = "Assets/Assets-meet3/_Course Library/Audio/FX/SFX_UI_Click_1.ogg";
         private const string ClickClipPath = "Assets/Assets-meet3/_Course Library/Audio/FX/SFX_UI_Button_1.ogg";
@@ -32,12 +34,14 @@ namespace ProspectorJourney.UI.Editor
         private static readonly Color ColorOptionValue = new Color(0.98f, 0.95f, 0.85f, 1.0f);
         private static readonly Color ColorOptionLabel = new Color(0.98f, 0.95f, 0.88f, 1.0f);
 
-        [MenuItem("ProspectorJourney/Build Pause Menu in Room and Tutorial Scenes")]
+        [MenuItem("ProspectorJourney/Build Pause Menu in All Gameplay & Tutorial Scenes")]
         public static void BuildInAllScenes()
         {
             BuildInScene(RoomScenePath);
             BuildInScene(TutorialScenePath);
-            Debug.Log("[PauseMenuBuilder] Successfully built Pause UI in Room scene and Tutorial scene!");
+            BuildInScene(VillageScenePath);
+            BuildInScene(RoomGameplayScenePath);
+            Debug.Log("[PauseMenuBuilder] Successfully built Pause UI in Room, Tutorial, Village, and Room Gameplay scenes!");
         }
 
         [MenuItem("ProspectorJourney/Build Pause Menu in Room Scene")]
@@ -260,7 +264,7 @@ namespace ProspectorJourney.UI.Editor
             Button turnPrevBtn, turnNextBtn;
             CreateOptionRow(settingsPanel.transform, font, "Row_TurnType", "TURN TYPE", "SNAP",
                 "Btn_TurnPrev", "Btn_TurnNext", "Text_TurnValue",
-                new Vector2(0f, 40f),
+                new Vector2(0f, 95f),
                 out turnValueText, out turnPrevBtn, out turnNextBtn);
 
             // Row 2: Locomotion Type
@@ -268,8 +272,16 @@ namespace ProspectorJourney.UI.Editor
             Button locoPrevBtn, locoNextBtn;
             CreateOptionRow(settingsPanel.transform, font, "Row_LocomotionType", "LOCOMOTION TYPE", "TELEPORT",
                 "Btn_LocoPrev", "Btn_LocoNext", "Text_LocoValue",
-                new Vector2(0f, -50f),
+                new Vector2(0f, 5f),
                 out locoValueText, out locoPrevBtn, out locoNextBtn);
+
+            // Row 3: Audio Volume
+            TextMeshProUGUI audioValueText;
+            Button audioPrevBtn, audioNextBtn;
+            CreateOptionRow(settingsPanel.transform, font, "Row_AudioVolume", "AUDIO VOLUME", "100%",
+                "Btn_AudioPrev", "Btn_AudioNext", "Text_AudioValue",
+                new Vector2(0f, -85f),
+                out audioValueText, out audioPrevBtn, out audioNextBtn);
 
             // Save and Exit Button
             GameObject saveBtnObj = new GameObject("Btn_SaveAndExit", typeof(RectTransform));
@@ -321,10 +333,13 @@ namespace ProspectorJourney.UI.Editor
 
             so.FindProperty("turnTypeText").objectReferenceValue = turnValueText;
             so.FindProperty("locomotionTypeText").objectReferenceValue = locoValueText;
+            so.FindProperty("audioVolumeText").objectReferenceValue = audioValueText;
             so.FindProperty("turnPrevButton").objectReferenceValue = turnPrevBtn;
             so.FindProperty("turnNextButton").objectReferenceValue = turnNextBtn;
             so.FindProperty("locomotionPrevButton").objectReferenceValue = locoPrevBtn;
             so.FindProperty("locomotionNextButton").objectReferenceValue = locoNextBtn;
+            so.FindProperty("audioPrevButton").objectReferenceValue = audioPrevBtn;
+            so.FindProperty("audioNextButton").objectReferenceValue = audioNextBtn;
             so.FindProperty("saveAndExitButton").objectReferenceValue = saveBtn;
 
             so.FindProperty("audioSource").objectReferenceValue = audioSource;

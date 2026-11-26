@@ -17,6 +17,8 @@ namespace ProspectorJourney.Room
         [Header("Target Scene Configuration")]
         [Tooltip("Nama scene tujuan saat pintu dibuka. Bisa diganti sewaktu-waktu di Inspector.")]
         [SerializeField] private string targetSceneName = "Village";
+        [Tooltip("Jika aktif, pemain wajib membawa Sekop & Gold Pan sebelum bisa melewati pintu.")]
+        [SerializeField] private bool requireToolsToTransition = true;
 
         [Header("Proximity Detection")]
         [Tooltip("Jarak maksimal pemain dari pintu agar interaksi aktif (meter).")]
@@ -331,7 +333,7 @@ namespace ProspectorJourney.Room
             bool isEntering = !string.IsNullOrEmpty(targetSceneName) && targetSceneName.IndexOf("Room", System.StringComparison.OrdinalIgnoreCase) >= 0;
             string actionVerb = isEntering ? "masuk" : "keluar";
 
-            if (!HasRequiredToolsForExit(out bool hasShovel, out bool hasPan))
+            if (requireToolsToTransition && !HasRequiredToolsForExit(out bool hasShovel, out bool hasPan))
             {
                 UpdatePromptLabel();
                 string missingMsg;
@@ -476,7 +478,11 @@ namespace ProspectorJourney.Room
             string actionText = isEntering ? "Masuk Rumah" : "Keluar Rumah";
             string blockedTitle = isEntering ? "Belum Bisa Masuk!" : "Belum Bisa Keluar!";
 
-            if (HasRequiredToolsForExit(out bool hasShovel, out bool hasPan))
+            if (!requireToolsToTransition)
+            {
+                promptText.text = $"<b><size=26>[E]</size> <color=#FFFFFF>{actionText}</color></b>\n<size=17><color=#7CFC00>Tekan [E] atau VR [A] / Trigger</color></size>";
+            }
+            else if (HasRequiredToolsForExit(out bool hasShovel, out bool hasPan))
             {
                 promptText.text = $"<b><size=26>[E]</size> <color=#FFFFFF>{actionText}</color></b>\n<size=17><color=#7CFC00>[OK] Sekop & Gold Pan Siap (VR: [A] / Trigger)</color></size>";
             }
@@ -632,7 +638,7 @@ namespace ProspectorJourney.Room
             var cc = xrOrigin.GetComponent<CharacterController>();
             if (cc != null) cc.enabled = false;
 
-            if (scene.name == "Room scene")
+            if (scene.name == "Room scene" || scene.name == "room gameplay scene")
             {
                 var anchorEntrance = GameObject.Find("Anchor_Entrance");
                 Vector3 targetPos = anchorEntrance != null ? anchorEntrance.transform.position : new Vector3(0f, 0.01f, -2.0f);
@@ -640,6 +646,16 @@ namespace ProspectorJourney.Room
                 xrOrigin.transform.position = targetPos;
                 xrOrigin.transform.rotation = Quaternion.identity;
                 Debug.Log($"[VRSimulatorSceneBinder] Player positioned at Room cabin entrance: {targetPos} (Anchor_Entrance)");
+            }
+            else if (scene.name == "Village")
+            {
+                var anchorEntrance = GameObject.Find("Anchor_Entrance");
+                Vector3 targetPos = anchorEntrance != null ? anchorEntrance.transform.position : new Vector3(8.40f, 0.08f, 15.24f);
+                Quaternion targetRot = anchorEntrance != null ? anchorEntrance.transform.rotation : Quaternion.Euler(0f, 270f, 0f);
+
+                xrOrigin.transform.position = targetPos;
+                xrOrigin.transform.rotation = targetRot;
+                Debug.Log($"[VRSimulatorSceneBinder] Player positioned at Village cabin entrance: {targetPos} (Anchor_Entrance)");
             }
             else if (scene.name == "Tutorial scene")
             {

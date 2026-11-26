@@ -56,6 +56,7 @@ namespace ProspectorJourney.Tutorial
         private float m_SandProgress = 0f;
         private bool m_IsInWater = false;
         private bool m_PrevInWater = false;
+        private float m_WaterSplashCooldown = 0f;
 
         // Motion & circular gesture tracking
         private bool m_HasPrevSample = false;
@@ -135,8 +136,19 @@ namespace ProspectorJourney.Tutorial
         {
             if (!s_ActivePans.Contains(this))
                 s_ActivePans.Add(this);
+            IgnorePlayerBodyCollisions();
             ResetMotionTracking();
             RefreshVisuals();
+        }
+
+        private void IgnorePlayerBodyCollisions()
+        {
+            CharacterController cc = FindFirstObjectByType<CharacterController>();
+            if (cc == null) return;
+            foreach (var col in GetComponentsInChildren<Collider>(true))
+            {
+                if (col != null) Physics.IgnoreCollision(cc, col);
+            }
         }
 
         private void OnDisable()
@@ -215,9 +227,6 @@ namespace ProspectorJourney.Tutorial
 
         private void FixedUpdate()
         {
-            if (m_State != PanState.HasSand)
-                return;
-
             float fdt = Time.fixedDeltaTime;
             if (fdt <= 0.0001f)
                 return;
@@ -251,6 +260,8 @@ namespace ProspectorJourney.Tutorial
             float dt = Time.deltaTime;
             if (dt <= 0.0001f) return;
 
+            if (m_WaterSplashCooldown > 0f) m_WaterSplashCooldown -= dt;
+
             UpdateWaterOverlap();
 
             if (m_State == PanState.HasSand)
@@ -261,6 +272,7 @@ namespace ProspectorJourney.Tutorial
             else if (m_State == PanState.GoldRevealed)
             {
                 m_GoldRevealTimer += dt;
+                UpdateWashLoopAudio(GetUnderwaterSwishLevel() * 0.35f);
                 float delay = config != null ? config.goldRevealCollectDelay : 1.4f;
                 if (m_GoldRevealTimer >= delay)
                 {
@@ -269,7 +281,7 @@ namespace ProspectorJourney.Tutorial
             }
             else
             {
-                StopLoopAudio();
+                UpdateWashLoopAudio(GetUnderwaterSwishLevel() * 0.40f);
                 UpdateDiegeticHint(0f, 0f);
             }
         }
@@ -279,13 +291,26 @@ namespace ProspectorJourney.Tutorial
             float grace = config != null ? config.waterSurfaceGraceHeight : 0.06f;
             m_IsInWater = WaterSurfaceVolume.IsPointInWater(BowlWorldCenter, 0.14f, grace, out _);
 
-            if (m_IsInWater && !m_PrevInWater && oneShotAudio != null && waterEnterClip != null)
+            if (m_IsInWater && !m_PrevInWater && m_WaterSplashCooldown <= 0f && oneShotAudio != null && waterEnterClip != null)
             {
                 float speed = m_SmoothedVel.magnitude;
-                if (speed > 0.15f)
-                    oneShotAudio.PlayOneShot(waterEnterClip, Mathf.Clamp01(0.25f + speed * 0.4f));
+                bool isHeld = m_Grab != null && m_Grab.isSelected;
+                if (speed > 0.02f || isHeld)
+                {
+                    oneShotAudio.PlayOneShot(waterEnterClip, Mathf.Clamp(0.35f + speed * 0.45f, 0.35f, 0.92f));
+                    m_WaterSplashCooldown = 0.18f;
+                }
             }
             m_PrevInWater = m_IsInWater;
+        }
+
+        private float GetUnderwaterSwishLevel()
+        {
+            if (!m_IsInWater || !m_HasPrevSample)
+                return 0f;
+
+            float speed = m_SmoothedVel.magnitude;
+            return Mathf.Clamp01((speed - 0.08f) / 0.45f);
         }
 
         private void ProcessSandState(float dt)
@@ -597,21 +622,26 @@ namespace ProspectorJourney.Tutorial
                 }
             }
 
-            if (washLoopAudio != null && washLoopAudio.clip != null)
+            float audioIntensity = Mathf.Max(effectiveness, GetUnderwaterSwishLevel() * 0.40f);
+            UpdateWashLoopAudio(audioIntensity);
+        }
+
+        private void UpdateWashLoopAudio(float intensity)
+        {
+            if (washLoopAudio == null || washLoopAudio.clip == null) return;
+
+            if (intensity > 0.05f)
             {
-                if (effectiveness > 0.05f)
-                {
-                    if (!washLoopAudio.isPlaying)
-                        washLoopAudio.Play();
-                    washLoopAudio.volume = Mathf.Lerp(washLoopAudio.volume, Mathf.Lerp(0.12f, 0.55f, effectiveness), Time.deltaTime * 10f);
-                    washLoopAudio.pitch = Mathf.Lerp(0.85f, 1.25f, effectiveness);
-                }
-                else
-                {
-                    washLoopAudio.volume = Mathf.Lerp(washLoopAudio.volume, 0f, Time.deltaTime * 8f);
-                    if (washLoopAudio.isPlaying && washLoopAudio.volume < 0.01f)
-                        washLoopAudio.Pause();
-                }
+                if (!washLoopAudio.isPlaying)
+                    washLoopAudio.Play();
+                washLoopAudio.volume = Mathf.Lerp(washLoopAudio.volume, Mathf.Lerp(0.14f, 0.62f, intensity), Time.deltaTime * 10f);
+                washLoopAudio.pitch = Mathf.Lerp(0.85f, 1.25f, intensity);
+            }
+            else
+            {
+                washLoopAudio.volume = Mathf.Lerp(washLoopAudio.volume, 0f, Time.deltaTime * 8f);
+                if (washLoopAudio.isPlaying && washLoopAudio.volume < 0.01f)
+                    washLoopAudio.Pause();
             }
         }
 

@@ -34,14 +34,17 @@ namespace ProspectorJourney.Tutorial
         [SerializeField] private AudioSource audioSource;
         [SerializeField] private AudioClip scrapeClip;
         [SerializeField] private AudioClip pourClip;
+        [SerializeField] private AudioClip waterSplashClip;
 
         private XRGrabInteractable m_Grab;
         private bool m_HasDirt = false;
         private bool m_IsBladeInGround = false;
+        private bool m_IsBladeInWater = false;
         private float m_ScoopTravel = 0f;
         private float m_OutOfGroundTimer = 0f;
         private float m_CooldownTimer = 0f;
         private float m_ScrapeFxCooldown = 0f;
+        private float m_WaterSplashCooldown = 0f;
 
         private bool m_HasPrevBladePos = false;
         private Vector3 m_PrevBladePos;
@@ -116,6 +119,7 @@ namespace ProspectorJourney.Tutorial
             m_HasPrevBladePos = false;
             m_ScoopTravel = 0f;
             m_IsBladeInGround = false;
+            m_IsBladeInWater = false;
         }
 
         private void OnSelectChanged(SelectEnterEventArgs _)
@@ -148,6 +152,9 @@ namespace ProspectorJourney.Tutorial
 
             if (m_CooldownTimer > 0f) m_CooldownTimer -= dt;
             if (m_ScrapeFxCooldown > 0f) m_ScrapeFxCooldown -= dt;
+            if (m_WaterSplashCooldown > 0f) m_WaterSplashCooldown -= dt;
+
+            UpdateWaterSplash();
 
             if (!m_HasDirt)
             {
@@ -159,6 +166,22 @@ namespace ProspectorJourney.Tutorial
                 m_ScoopTravel = 0f;
                 TryPourOntoPan();
             }
+        }
+
+        private void UpdateWaterSplash()
+        {
+            float grace = config != null ? config.waterSurfaceGraceHeight : 0.06f;
+            bool inWater = WaterSurfaceVolume.IsPointInWater(BladeWorldCenter, 0.08f, grace, out _);
+            if (inWater && !m_IsBladeInWater && m_WaterSplashCooldown <= 0f && audioSource != null && waterSplashClip != null)
+            {
+                bool isHeld = m_Grab != null && m_Grab.isSelected;
+                if (isHeld)
+                {
+                    audioSource.PlayOneShot(waterSplashClip, 0.65f);
+                    m_WaterSplashCooldown = 0.25f;
+                }
+            }
+            m_IsBladeInWater = inWater;
         }
 
         private void UpdateScoopDetection(float dt)
@@ -241,10 +264,10 @@ namespace ProspectorJourney.Tutorial
         {
             Vector3 center = BladeWorldCenter;
             Vector3 tip = BladeTipWorldPos;
-            float margin = config != null ? config.groundProbeMargin : 0.11f;
+            float margin = Mathf.Max(config != null ? config.groundProbeMargin : 0.11f, 0.15f);
 
-            // 1. Direct bounding overlap around blade (large enough to span solid BoxCollider thickness when resting flat)
-            Vector3 halfExtents = new Vector3(0.12f, 0.15f, 0.095f);
+            // 1. Direct bounding overlap around blade (accounts for 3x shovel collider half-thickness up to ~0.14m when flat)
+            Vector3 halfExtents = new Vector3(0.13f, 0.16f, 0.15f);
             int overlapCount = Physics.OverlapBoxNonAlloc(
                 center,
                 halfExtents,

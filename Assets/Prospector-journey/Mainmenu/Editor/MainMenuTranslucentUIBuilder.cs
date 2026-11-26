@@ -233,10 +233,12 @@ namespace ProspectorJourney.UI.Editor
                     tmp.margin = Vector4.zero; // Always centered cleanly!
                 }
 
-                // Add COMING SOON badge ABOVE Btn_StartExpedition (not inline / not pushed to side!)
+                // Remove legacy COMING SOON badge now that Start Expedition loads Village gameplay
                 if (name == "Btn_StartExpedition")
                 {
-                    SetupComingSoonBadgeAbove(btnTr, font);
+                    Transform existingBadge = btnTr.Find("Badge_ComingSoon");
+                    if (existingBadge != null)
+                        Object.DestroyImmediate(existingBadge.gameObject);
                 }
             }
         }
@@ -323,7 +325,7 @@ namespace ProspectorJourney.UI.Editor
             Button turnPrevBtn, turnNextBtn;
             CreateOptionRow(settingsPanel, font, "Row_TurnType", "TURN TYPE", "SNAP",
                 "Btn_TurnPrev", "Btn_TurnNext", "Text_TurnValue",
-                new Vector2(0f, 40f),
+                new Vector2(0f, 95f),
                 out turnValueText, out turnPrevBtn, out turnNextBtn);
 
             // Row 2: Locomotion Type
@@ -331,8 +333,16 @@ namespace ProspectorJourney.UI.Editor
             Button locoPrevBtn, locoNextBtn;
             CreateOptionRow(settingsPanel, font, "Row_LocomotionType", "LOCOMOTION TYPE", "TELEPORT",
                 "Btn_LocoPrev", "Btn_LocoNext", "Text_LocoValue",
-                new Vector2(0f, -50f),
+                new Vector2(0f, 5f),
                 out locoValueText, out locoPrevBtn, out locoNextBtn);
+
+            // Row 3: Audio Volume
+            TextMeshProUGUI audioValueText;
+            Button audioPrevBtn, audioNextBtn;
+            CreateOptionRow(settingsPanel, font, "Row_AudioVolume", "AUDIO VOLUME", "100%",
+                "Btn_AudioPrev", "Btn_AudioNext", "Text_AudioValue",
+                new Vector2(0f, -85f),
+                out audioValueText, out audioPrevBtn, out audioNextBtn);
 
             // Save and Exit Button (clean bordered button at the bottom)
             GameObject saveBtnObj = new GameObject("Btn_SaveAndExit", typeof(RectTransform));
@@ -375,12 +385,80 @@ namespace ProspectorJourney.UI.Editor
             SerializedObject so = new SerializedObject(controller);
             so.FindProperty("turnTypeText").objectReferenceValue = turnValueText;
             so.FindProperty("locomotionTypeText").objectReferenceValue = locoValueText;
+            so.FindProperty("audioVolumeText").objectReferenceValue = audioValueText;
             so.FindProperty("turnPrevButton").objectReferenceValue = turnPrevBtn;
             so.FindProperty("turnNextButton").objectReferenceValue = turnNextBtn;
             so.FindProperty("locomotionPrevButton").objectReferenceValue = locoPrevBtn;
             so.FindProperty("locomotionNextButton").objectReferenceValue = locoNextBtn;
+            so.FindProperty("audioPrevButton").objectReferenceValue = audioPrevBtn;
+            so.FindProperty("audioNextButton").objectReferenceValue = audioNextBtn;
             so.FindProperty("saveAndExitButton").objectReferenceValue = saveBtn;
             so.ApplyModifiedProperties();
+        }
+
+        [MenuItem("ProspectorJourney/Apply Main Menu Fixes (1-3) & Audio Settings")]
+        public static void ApplyMainMenuFixesAndAudioOption()
+        {
+            var activeScene = EditorSceneManager.GetActiveScene();
+            if (activeScene.path != ScenePath)
+            {
+                EditorSceneManager.OpenScene(ScenePath);
+                activeScene = EditorSceneManager.GetActiveScene();
+            }
+
+            TMP_FontAsset font = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(FontPath);
+            var canvasObj = GameObject.Find("VR_MainMenu_Canvas");
+            var controller = canvasObj != null ? canvasObj.GetComponent<MainMenuVRController>() : null;
+            if (font == null || canvasObj == null || controller == null)
+            {
+                Debug.LogError("[TranslucentUI] Missing font, VR_MainMenu_Canvas, or MainMenuVRController.");
+                return;
+            }
+
+            SerializedObject ctrlSo = new SerializedObject(controller);
+
+            // Fix #1: Remove stale COMING SOON badge on Btn_StartExpedition
+            var mainPanelObj = ctrlSo.FindProperty("mainPanel").objectReferenceValue as GameObject;
+            if (mainPanelObj != null)
+            {
+                Transform startBtn = mainPanelObj.transform.Find("Btn_StartExpedition");
+                Transform badge = startBtn != null ? startBtn.Find("Badge_ComingSoon") : null;
+                if (badge != null) Object.DestroyImmediate(badge.gameObject);
+            }
+
+            // Fix #2: Update TutorialPanel step 3 text from misleading horizontal shake to circular swirl
+            var tutPanelObj = ctrlSo.FindProperty("tutorialPanel").objectReferenceValue as GameObject;
+            if (tutPanelObj != null)
+            {
+                foreach (var tmp in tutPanelObj.GetComponentsInChildren<TMP_Text>(true))
+                {
+                    if (tmp.text == null) continue;
+                    if (tmp.text.IndexOf("HORIZONTAL SHAKE", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                        tmp.text = "3. CIRCULAR SWIRL";
+                    else if (tmp.text.IndexOf("left-to-right", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                        tmp.text = "Swirl your pan gently in smooth circles underwater. Water clears the sand cleanly.";
+                }
+            }
+
+            // Fix #3: Point OPEN TUTORIAL SCENE directly to Tutorial scene
+            ctrlSo.FindProperty("tutorialScene").stringValue = "Tutorial scene";
+            ctrlSo.ApplyModifiedProperties();
+
+            // Rebuild Settings_Panel with AUDIO VOLUME row
+            var settingsPanelObj = ctrlSo.FindProperty("settingsPanel").objectReferenceValue as GameObject;
+            if (settingsPanelObj != null)
+            {
+                BuildTranslucentGameOptions(settingsPanelObj.transform, font, controller);
+                settingsPanelObj.SetActive(false);
+            }
+            if (mainPanelObj != null) mainPanelObj.SetActive(true);
+            if (tutPanelObj != null) tutPanelObj.SetActive(false);
+
+            EditorUtility.SetDirty(controller);
+            EditorUtility.SetDirty(canvasObj);
+            EditorSceneManager.MarkSceneDirty(activeScene);
+            EditorSceneManager.SaveScene(activeScene);
+            Debug.Log("[TranslucentUI] Applied Main Menu fixes (1-3) and added AUDIO VOLUME setting.");
         }
 
         private static void BuildTranslucentCredits(Transform creditsPanel, TMP_FontAsset font, MainMenuVRController controller)
