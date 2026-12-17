@@ -24,6 +24,9 @@ namespace ProspectorJourney.Room
         [Tooltip("If true, requires hand proximity (Near interaction) and rejects ray/laser grab from afar.")]
         [SerializeField] private bool m_DirectGrabOnly = true;
 
+        [Tooltip("Max distance (meters) from hand to collider surface allowed when m_DirectGrabOnly is enabled.")]
+        [SerializeField] private float m_MaxDirectGrabDistance = 0.55f;
+
         [Tooltip("Custom attach offset position inside the hand.")]
         [SerializeField] private Vector3 m_AttachLocalPosition = Vector3.zero;
 
@@ -40,6 +43,20 @@ namespace ProspectorJourney.Room
         private Transform m_AttachSecondary;
 
         public bool canProcess => true;
+        public bool IsDirectGrabOnly => !ProspectorJourney.UI.VRSettingsApplier.IsFarGrabEnabled;
+
+        public void ApplyGlobalFarGrabSetting(bool farGrabEnabled)
+        {
+            if (m_GrabInteractable == null)
+                m_GrabInteractable = GetComponent<XRGrabInteractable>();
+            if (m_GrabInteractable == null)
+                return;
+
+            m_GrabInteractable.attachEaseInTime = farGrabEnabled ? 0.08f : 0f;
+            m_GrabInteractable.farAttachMode = (!farGrabEnabled || m_DirectGrabOnly)
+                ? InteractableFarAttachMode.Near
+                : InteractableFarAttachMode.DeferToInteractor;
+        }
 
         private void Awake()
         {
@@ -63,13 +80,13 @@ namespace ProspectorJourney.Room
                 m_GrabInteractable.throwOnDetach = true;
                 m_GrabInteractable.forceGravityOnDetach = true;
 
-                // Snap into hand instead of floating at ray intersection
+                // Direct-grab-only tools snap straight into the palm; Far-grabbable props defer to each controller's farAttachMode
+                // (Left Controller = Near Auto-Snap, Right Controller = Far Attach Mode + Far Manipulation).
                 m_GrabInteractable.useDynamicAttach = false;
                 m_GrabInteractable.matchAttachPosition = true;
                 m_GrabInteractable.matchAttachRotation = true;
                 m_GrabInteractable.snapToColliderVolume = false;
-                m_GrabInteractable.attachEaseInTime = 0f;
-                m_GrabInteractable.farAttachMode = InteractableFarAttachMode.Near;
+                ApplyGlobalFarGrabSetting(ProspectorJourney.UI.VRSettingsApplier.IsFarGrabEnabled);
 
                 SetupAttachTransform();
             }
@@ -221,19 +238,53 @@ namespace ProspectorJourney.Room
             }
         }
 
+        private bool IsFarBeyondDirectReach(NearFarInteractor nearFar)
+        {
+            if (nearFar == null) return false;
+
+            Vector3 handPos = nearFar.transform.position;
+            float maxDist = Mathf.Max(0.25f, m_MaxDirectGrabDistance);
+            float maxDistSq = maxDist * maxDist;
+
+            if (m_GrabInteractable != null && m_GrabInteractable.colliders != null && m_GrabInteractable.colliders.Count > 0)
+            {
+                float minSq = float.MaxValue;
+                for (int i = 0; i < m_GrabInteractable.colliders.Count; i++)
+                {
+                    Collider col = m_GrabInteractable.colliders[i];
+                    if (col == null || !col.enabled) continue;
+                    Vector3 closest = (col is MeshCollider mc && !mc.convex)
+                        ? col.bounds.ClosestPoint(handPos)
+                        : col.ClosestPoint(handPos);
+                    float sq = (closest - handPos).sqrMagnitude;
+                    if (sq < minSq) minSq = sq;
+                }
+                if (minSq < float.MaxValue)
+                    return minSq > maxDistSq;
+            }
+
+            return (transform.position - handPos).sqrMagnitude > maxDistSq;
+        }
+
         public bool Process(IXRSelectInteractor interactor, IXRSelectInteractable interactable)
         {
-            // Only filter far grab when attempting to initiate a new grab (prevent laser beam grab from distance)
-            if (m_DirectGrabOnly && m_GrabInteractable != null && !m_GrabInteractable.interactorsSelecting.Contains(interactor) && interactor is NearFarInteractor nearFar)
+            // Sockets use dedicated socket_attach via XRToolInteractable and must not alter hand attach slots.
+            if (interactor is XRSocketInteractor)
+                return true;
+
+            // Enforce near-only distance only when global Far Grab setting is OFF
+            if (!ProspectorJourney.UI.VRSettingsApplier.IsFarGrabEnabled && m_GrabInteractable != null && !m_GrabInteractable.interactorsSelecting.Contains(interactor) && interactor is NearFarInteractor nearFar)
             {
-                if (nearFar.selectionRegion.Value == NearFarInteractor.Region.Far)
+                if (IsFarBeyondDirectReach(nearFar))
                     return false;
             }
 
-            // Proximity & hand-aware attach routing on initial grab
+            // Proximity & hand-aware attach routing on initial hand grab (including pulling out of a socket)
             if (m_AttachPrimary != null && m_AttachSecondary != null && m_GrabInteractable != null)
             {
-                if (m_GrabInteractable.interactorsSelecting.Count == 0)
+                bool noHandSelecting = m_GrabInteractable.interactorsSelecting.Count == 0 ||
+                                       (m_GrabInteractable.interactorsSelecting.Count == 1 && m_GrabInteractable.interactorsSelecting[0] is XRSocketInteractor);
+                if (noHandSelecting)
                 {
                     bool isPan = gameObject.name.ToLowerInvariant().Contains("pan");
                     if (isPan)
@@ -275,9 +326,9 @@ namespace ProspectorJourney.Room
 
         public bool Process(IXRHoverInteractor interactor, IXRHoverInteractable interactable)
         {
-            if (m_DirectGrabOnly && interactor is NearFarInteractor nearFar)
+            if (!ProspectorJourney.UI.VRSettingsApplier.IsFarGrabEnabled && interactor is NearFarInteractor nearFar)
             {
-                if (nearFar.selectionRegion.Value == NearFarInteractor.Region.Far)
+                if (IsFarBeyondDirectReach(nearFar))
                     return false;
             }
             return true;
@@ -309,15 +360,18 @@ namespace ProspectorJourney.Room
                 m_Rigidbody.constraints = RigidbodyConstraints.None;
             }
 
+            if (args.interactorObject is XRSocketInteractor)
+                return;
+
             if (m_GrabInteractable != null)
             {
-                if (m_GrabInteractable.interactorsSelecting.Count == 1)
+                if (m_PrimaryInteractor == null)
                 {
                     m_PrimaryInteractor = args.interactorObject;
                     Transform controller = m_PrimaryInteractor.transform.parent != null ? m_PrimaryInteractor.transform.parent : m_PrimaryInteractor.transform;
                     m_PrimaryAnimator = controller.GetComponentInChildren<Animator>();
                 }
-                else if (m_GrabInteractable.interactorsSelecting.Count > 1)
+                else if (args.interactorObject != m_PrimaryInteractor)
                 {
                     SnapSecondaryHand(args.interactorObject);
                 }

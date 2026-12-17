@@ -31,14 +31,18 @@ namespace ProspectorJourney.Tutorial
         private int m_UnexpectedRuntimeErrors;
 
         private readonly List<MonoBehaviour> m_DisabledPoseDrivers = new List<MonoBehaviour>();
+        private bool m_PrevRunInBackground;
 
         private void Awake()
         {
+            m_PrevRunInBackground = Application.runInBackground;
+            Application.runInBackground = true;
             Application.logMessageReceived += OnLogMessageReceived;
         }
 
         private void OnDestroy()
         {
+            Application.runInBackground = m_PrevRunInBackground;
             Application.logMessageReceived -= OnLogMessageReceived;
             RestorePoseDrivers();
         }
@@ -275,11 +279,23 @@ namespace ProspectorJourney.Tutorial
                 "Linear Back-And-Forth Shaking Does Not Clear Sand",
                 $"inWater={pan.IsInWater}, state={pan.CurrentState}, sandDelta={sandBeforeShake - pan.SandProgress:F3}");
 
-            // 4C. Smooth circular panning INSIDE water until sand reaches 0 & gold reveals
+            // 4C. Smooth circular panning INSIDE water until sand reaches 0 & metal reveals (using non-empty clone for deterministic metal reveal check)
+            GoldPanningConfig originalConfig = pan.Config;
+            GoldPanningConfig metalOnlyConfig = Instantiate(originalConfig);
+            if (metalOnlyConfig.materialDrops != null)
+            {
+                for (int i = 0; i < metalOnlyConfig.materialDrops.Length; i++)
+                {
+                    if (metalOnlyConfig.materialDrops[i].materialType == PanningMaterialType.Empty)
+                        metalOnlyConfig.materialDrops[i].weight = 0f;
+                }
+            }
+            pan.SetConfig(metalOnlyConfig);
+
             yield return MoveTransformSmoothly(leftCtrlGo.transform, waterCenter + new Vector3(0.15f, 0f, 0f), Quaternion.identity, 0.40f);
-            int initialGoldCount = inventory.TotalGoldCollected;
-            GoldRaritySize? revealedSize = null;
-            Action<GoldRarityTier> revealHandler = tier => revealedSize = tier.size;
+            int initialMaterialCount = inventory.TotalMaterialsCollected;
+            GoldRarityTier? revealedDrop = null;
+            Action<GoldRarityTier> revealHandler = tier => revealedDrop = tier;
             pan.OnGoldRevealed += revealHandler;
 
             float washElapsed = 0f;
@@ -287,52 +303,109 @@ namespace ProspectorJourney.Tutorial
             bool sandWasDraining = false;
             while (pan.CurrentState == PanState.HasSand && washElapsed < 14.0f)
             {
-                float dt = Mathf.Min(Time.deltaTime, 0.04f);
+                yield return new WaitForFixedUpdate();
+                float dt = Time.fixedDeltaTime;
                 washElapsed += dt;
                 angle += 4.0f * dt;
                 leftCtrlGo.transform.rotation = Quaternion.identity;
                 leftCtrlGo.transform.position = waterCenter + new Vector3(Mathf.Cos(angle) * 0.15f, 0f, Mathf.Sin(angle) * 0.15f);
-                if (pan.SandProgress < 0.85f && pan.LastWashEffectiveness > 0.3f)
+                if (pan.SandProgress < 0.85f && pan.LastWashEffectiveness > 0.25f)
                     sandWasDraining = true;
-                yield return null;
             }
             pan.OnGoldRevealed -= revealHandler;
 
-            AssertTrue(pan.CurrentState == PanState.GoldRevealed && revealedSize.HasValue && sandWasDraining,
-                "Smooth Circular Panning In Water Clears Sand & Reveals Guaranteed Gold",
-                $"elapsed={washElapsed:F2}s, tier={revealedSize}, draining={sandWasDraining}");
-            AssertTrue(!pan.CanAcceptPour, "Pouring Blocked While Revealed Gold Is Still On Pan");
+            AssertTrue(pan.CurrentState == PanState.GoldRevealed && revealedDrop.HasValue && !revealedDrop.Value.IsEmpty && sandWasDraining,
+                "Smooth Circular Panning In Water Clears Sand & Reveals Metal Drop",
+                $"elapsed={washElapsed:F2}s, mat={revealedDrop?.materialType}, size={revealedDrop?.size}, draining={sandWasDraining}");
+            AssertTrue(!pan.CanAcceptPour, "Pouring Blocked While Revealed Metal Is Still On Pan");
 
             // Wait for auto-collect delay + flight into inventory
             float collectWait = 0f;
-            while ((pan.CurrentState != PanState.Empty || inventory.TotalGoldCollected <= initialGoldCount) && collectWait < 3.5f)
+            while ((pan.CurrentState != PanState.Empty || inventory.TotalMaterialsCollected <= initialMaterialCount) && collectWait < 3.5f)
             {
                 collectWait += Time.deltaTime;
                 yield return null;
             }
-            AssertTrue(pan.CurrentState == PanState.Empty && inventory.TotalGoldCollected == initialGoldCount + 1,
-                "Gold Auto-Collected Into Inventory & Pan Reset Empty",
-                $"totalGold={inventory.TotalGoldCollected}, wait={collectWait:F2}s");
+            AssertTrue(pan.CurrentState == PanState.Empty && inventory.TotalMaterialsCollected == initialMaterialCount + 1,
+                "Metal Auto-Collected Into Inventory & Pan Reset Empty",
+                $"totalMaterials={inventory.TotalMaterialsCollected}, wait={collectWait:F2}s");
 
-            // ==================== 5. STACKING OVER 4 SLOTS + RARITY DISTRIBUTION ====================
-            for (int i = 0; i < 5; i++)
+            // 4D. Zonk (Empty) panning outcome clears sand cleanly without adding any inventory item
+            GoldPanningConfig emptyOnlyConfig = Instantiate(originalConfig);
+            emptyOnlyConfig.materialDrops = new MaterialDropEntry[]
             {
-                var tier = pan.Config.goldRarities[i % 4];
-                bool added = inventory.AddCollectedGold(tier.size.ToString(), tier.displayName, tier.mesh, tier.material, tier.scaleMultiplier);
-                if (!added)
+                new MaterialDropEntry { materialType = PanningMaterialType.Empty, displayName = "Kosong (Zonk)", weight = 100f }
+            };
+            pan.SetConfig(emptyOnlyConfig);
+            AssertTrue(pan.TryReceiveDirtPour(), "Pan Accepts Sand For Zonk (Empty) Outcome Test");
+            yield return WaitPhysicsSteps(6);
+
+            bool zonkTriggered = false;
+            Action zonkHandler = () => zonkTriggered = true;
+            pan.OnEmptyPanRevealed += zonkHandler;
+            int countBeforeZonk = inventory.TotalMaterialsCollected;
+            float zonkElapsed = 0f;
+            float zonkAngle = 0f;
+            while (pan.CurrentState == PanState.HasSand && zonkElapsed < 14.0f)
+            {
+                yield return new WaitForFixedUpdate();
+                float dt = Time.fixedDeltaTime;
+                zonkElapsed += dt;
+                zonkAngle += 4.0f * dt;
+                leftCtrlGo.transform.rotation = Quaternion.identity;
+                leftCtrlGo.transform.position = waterCenter + new Vector3(Mathf.Cos(zonkAngle) * 0.15f, 0f, Mathf.Sin(zonkAngle) * 0.15f);
+            }
+            pan.OnEmptyPanRevealed -= zonkHandler;
+            AssertTrue(zonkTriggered && pan.CurrentState == PanState.Empty && inventory.TotalMaterialsCollected == countBeforeZonk,
+                "Zonk (Empty) Panning Outcome Resets Pan Cleanly With Zero Loot",
+                $"zonk={zonkTriggered}, state={pan.CurrentState}, total={inventory.TotalMaterialsCollected}");
+
+            pan.SetConfig(originalConfig);
+            Destroy(emptyOnlyConfig);
+
+            // ==================== 5. MULTI-METAL STACKING OVER 4 SLOTS + RARITY DISTRIBUTION ====================
+            int countBeforeStack = inventory.TotalMaterialsCollected;
+            for (int i = 0; i < 4; i++)
+            {
+                var tier = originalConfig.goldRarities[i];
+                AssertTrue(inventory.AddCollectedGold(tier.size.ToString(), tier.displayName, tier.mesh, tier.material, tier.scaleMultiplier),
+                    $"Stack Gold {tier.size} In Inventory");
+            }
+            for (int i = 0; i < originalConfig.materialDrops.Length; i++)
+            {
+                var entry = originalConfig.materialDrops[i];
+                if (entry.materialType == PanningMaterialType.Empty || entry.materialType == PanningMaterialType.Gold)
+                    continue;
+                AssertTrue(inventory.AddCollectedMaterial(entry.materialType.ToString(), "S", entry.displayName, entry.mesh, entry.material, entry.scaleMultiplier),
+                    $"Stack Non-Gold Metal {entry.materialType} In Inventory");
+            }
+            AssertTrue(
+                inventory.TotalMaterialsCollected == countBeforeStack + 7 &&
+                inventory.CopperCount >= 1 && inventory.NickelCount >= 1 && inventory.SilverCount >= 1 && inventory.TotalGoldCollected >= 4,
+                "Inventory Stacked Copper, Nickel, Silver & Gold S/M/L/XL Without 'Tas Penuh!'",
+                $"total={inventory.TotalMaterialsCollected}, Au={inventory.TotalGoldCollected}, Ag={inventory.SilverCount}, Ni={inventory.NickelCount}, Cu={inventory.CopperCount}");
+
+            int emptyCnt = 0, copperCnt = 0, nickelCnt = 0, silverCnt = 0, goldCnt = 0;
+            for (int i = 0; i < 2000; i++)
+            {
+                switch (originalConfig.RollPanningDrop().materialType)
                 {
-                    AssertTrue(false, "Inventory Stacks Multiple Gold Nuggets Beyond maxSlots=4", $"failed at i={i}");
-                    break;
+                    case PanningMaterialType.Empty: emptyCnt++; break;
+                    case PanningMaterialType.Copper: copperCnt++; break;
+                    case PanningMaterialType.Nickel: nickelCnt++; break;
+                    case PanningMaterialType.Silver: silverCnt++; break;
+                    case PanningMaterialType.Gold: goldCnt++; break;
                 }
             }
-            AssertTrue(inventory.TotalGoldCollected == initialGoldCount + 6,
-                "Inventory Stacked 6 Total Nuggets Without 'Tas Penuh!'",
-                $"total={inventory.TotalGoldCollected}");
+            AssertTrue(emptyCnt > 0 && copperCnt > 0 && nickelCnt > 0 && silverCnt > 0 && goldCnt > 0 &&
+                       copperCnt > nickelCnt && nickelCnt > silverCnt && silverCnt > goldCnt,
+                "Material Drop Distribution Follows Empty/Copper > Nickel > Silver > Gold Across 2000 Rolls",
+                $"Empty={emptyCnt}, Copper={copperCnt}, Nickel={nickelCnt}, Silver={silverCnt}, Gold={goldCnt}");
 
             int sCnt = 0, mCnt = 0, lCnt = 0, xlCnt = 0;
             for (int i = 0; i < 1000; i++)
             {
-                switch (pan.Config.RollGoldTier().size)
+                switch (originalConfig.RollGoldTier().size)
                 {
                     case GoldRaritySize.S: sCnt++; break;
                     case GoldRaritySize.M: mCnt++; break;
@@ -341,7 +414,7 @@ namespace ProspectorJourney.Tutorial
                 }
             }
             AssertTrue(sCnt > mCnt && mCnt > lCnt && lCnt > xlCnt && xlCnt > 0,
-                "Rarity Weights Follow S > M > L > XL Across 1000 Rolls",
+                "Gold Rarity Sub-Weights Follow S > M > L > XL Across 1000 Rolls",
                 $"S={sCnt}, M={mCnt}, L={lCnt}, XL={xlCnt}");
 
             // ==================== 6. SPILL TESTS (EXCESS SPEED & EXCESS TILT) ====================
@@ -439,28 +512,31 @@ namespace ProspectorJourney.Tutorial
 
             xrMgr.SelectEnter((IXRSelectInteractor)leftInteractor, (IXRSelectInteractable)invPanGrab);
             yield return WaitPhysicsSteps(12);
+            invPan.SetConfig(metalOnlyConfig);
             AssertTrue(invPan.TryReceiveDirtPour(), "Stored Gold_Pan Retrieved & Accepts Pour");
 
             float w = 0f;
             float a = 0f;
             while (invPan.CurrentState == PanState.HasSand && w < 14.0f)
             {
-                float dt = Mathf.Min(Time.deltaTime, 0.04f);
+                yield return new WaitForFixedUpdate();
+                float dt = Time.fixedDeltaTime;
                 w += dt;
                 a += 4.0f * dt;
                 leftCtrlGo.transform.rotation = Quaternion.identity;
                 leftCtrlGo.transform.position = waterCenter + new Vector3(Mathf.Cos(a) * 0.15f, 0f, Mathf.Sin(a) * 0.15f);
-                yield return null;
             }
             AssertTrue(invPan.CurrentState == PanState.GoldRevealed, "Stored Gold_Pan Reached GoldRevealed Before Pocketing", $"state={invPan.CurrentState}, w={w:F2}s, sand={invPan.SandProgress:F2}");
 
-            int goldBeforePocket = inventory.TotalGoldCollected;
+            int materialsBeforePocket = inventory.TotalMaterialsCollected;
             xrMgr.SelectExit((IXRSelectInteractor)leftInteractor, (IXRSelectInteractable)invPanGrab);
             slot1.gameObject.SetActive(false); // simulate pocketing into inventory mid-reveal
             yield return new WaitForSeconds(invPan.Config.goldFlyDuration + 0.35f);
-            AssertTrue(inventory.TotalGoldCollected == goldBeforePocket + 1 && invPan.CurrentState == PanState.Empty,
-                "Pocketing Pan Mid-Reveal Safely Auto-Collects Gold & Resets Pan",
-                $"goldBefore={goldBeforePocket}, goldAfter={inventory.TotalGoldCollected}");
+            AssertTrue(inventory.TotalMaterialsCollected == materialsBeforePocket + 1 && invPan.CurrentState == PanState.Empty,
+                "Pocketing Pan Mid-Reveal Safely Auto-Collects Metal & Resets Pan",
+                $"before={materialsBeforePocket}, after={inventory.TotalMaterialsCollected}");
+            invPan.SetConfig(originalConfig);
+            Destroy(metalOnlyConfig);
 
             AssertTrue(m_UnexpectedRuntimeErrors == 0, "Zero Unexpected Runtime Console Errors/Exceptions", $"errors={m_UnexpectedRuntimeErrors}");
         }

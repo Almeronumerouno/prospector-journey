@@ -49,7 +49,7 @@ namespace ProspectorJourney.Tutorial
             new TutorialStep
             {
                 title = "1. SCOOP PAYDIRT AT THE SHORE",
-                body = "Walk to the wooden pier ahead and pick up the Shovel and Gold Pan from the crate.\n\nScoop gravel along the pond edge, then tilt the shovel over your pan to pour dirt inside."
+                body = "Take your Shovel and Gold Pan from your bag [I]/[B], or grab the spare set at the wooden pier ahead.\n\nScoop gravel along the pond edge, then tilt the shovel over your pan to pour dirt inside."
             },
             new TutorialStep
             {
@@ -58,8 +58,8 @@ namespace ProspectorJourney.Tutorial
             },
             new TutorialStep
             {
-                title = "3. COLLECT GOLD AND RETURN",
-                body = "Once the sand clears, gold nuggets emerge in the pan and fly into your satchel.\n\nPress Y or B to open your inventory, or approach the cabin door and pull Trigger to go back inside."
+                title = "3. COLLECT GOLD TO FINISH",
+                body = "Once the sand clears, a shining gold nugget emerges in your pan and flies into your satchel.\n\nCollect your first Gold Nugget to complete the tutorial and return automatically to the Main Menu!"
             }
         };
 

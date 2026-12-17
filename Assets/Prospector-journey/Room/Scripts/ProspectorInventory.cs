@@ -99,20 +99,39 @@ namespace ProspectorJourney.Room
         private InventorySlotData[] m_Slots;
         private Camera m_MainCamera;
         private bool m_IsOpen = false;
+        private struct MaterialVisualCache
+        {
+            public Mesh mesh;
+            public Material material;
+            public float scale;
+        }
+
         private const string GOLD_STACK_ITEM_NAME = "Gold_Nugget_Stack";
         private int m_GoldCountS;
         private int m_GoldCountM;
         private int m_GoldCountL;
         private int m_GoldCountXL;
+        private int m_SilverCount;
+        private int m_NickelCount;
+        private int m_CopperCount;
+        private readonly Dictionary<string, MaterialVisualCache> m_MaterialVisuals = new Dictionary<string, MaterialVisualCache>(StringComparer.OrdinalIgnoreCase);
 
-        // Session-level gold state shared across gameplay scenes (e.g., Village <-> Cabin Room); skipped in Tutorial scenes.
+        // Session-level mined metal & currency state shared across gameplay scenes (e.g., Village <-> Cabin Room <-> GoldBuyerRoom); skipped in Tutorial scenes.
         private static int s_SessionGoldS;
         private static int s_SessionGoldM;
         private static int s_SessionGoldL;
         private static int s_SessionGoldXL;
+        private static int s_SessionSilver;
+        private static int s_SessionNickel;
+        private static int s_SessionCopper;
+        private static int s_SessionMoney;
         private static Mesh s_SessionNuggetMesh;
         private static Material s_SessionNuggetMaterial;
         private static float s_SessionNuggetScale = 0.45f;
+        private static readonly Dictionary<string, MaterialVisualCache> s_SessionMaterialVisuals = new Dictionary<string, MaterialVisualCache>(StringComparer.OrdinalIgnoreCase);
+
+        public event Action<int> OnMoneyChanged;
+        public event Action OnInventoryUpdated;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetSessionGold()
@@ -121,23 +140,129 @@ namespace ProspectorJourney.Room
             s_SessionGoldM = 0;
             s_SessionGoldL = 0;
             s_SessionGoldXL = 0;
+            s_SessionSilver = 0;
+            s_SessionNickel = 0;
+            s_SessionCopper = 0;
+            s_SessionMoney = 0;
             s_SessionNuggetMesh = null;
             s_SessionNuggetMaterial = null;
             s_SessionNuggetScale = 0.45f;
+            s_SessionMaterialVisuals.Clear();
         }
 
         private static bool ShouldPersistGoldInCurrentScene()
         {
             string sceneName = SceneManager.GetActiveScene().name;
-            return string.IsNullOrEmpty(sceneName) ||
-                   sceneName.IndexOf("Tutorial", StringComparison.OrdinalIgnoreCase) < 0;
+            if (string.IsNullOrEmpty(sceneName)) return true;
+            if (sceneName.IndexOf("Tutorial", StringComparison.OrdinalIgnoreCase) >= 0) return false;
+            if (sceneName.Equals("Room scene", StringComparison.OrdinalIgnoreCase)) return false;
+            return true;
         }
 
         public int GoldCountS => m_GoldCountS;
         public int GoldCountM => m_GoldCountM;
         public int GoldCountL => m_GoldCountL;
         public int GoldCountXL => m_GoldCountXL;
+        public int SilverCount => m_SilverCount;
+        public int NickelCount => m_NickelCount;
+        public int CopperCount => m_CopperCount;
+        public int Money => s_SessionMoney;
+        public static int SessionMoney => s_SessionMoney;
         public int TotalGoldCollected => m_GoldCountS + m_GoldCountM + m_GoldCountL + m_GoldCountXL;
+        public int TotalMaterialsCollected => TotalGoldCollected + m_SilverCount + m_NickelCount + m_CopperCount;
+
+        public int GetTierCount(string tierKey)
+        {
+            if (string.IsNullOrEmpty(tierKey)) return 0;
+            switch (tierKey.Trim().ToUpperInvariant())
+            {
+                case "GOLD_XL": return m_GoldCountXL;
+                case "GOLD_L":  return m_GoldCountL;
+                case "GOLD_M":  return m_GoldCountM;
+                case "GOLD_S":  return m_GoldCountS;
+                case "SILVER":  return m_SilverCount;
+                case "NICKEL":  return m_NickelCount;
+                case "COPPER":  return m_CopperCount;
+                default:        return 0;
+            }
+        }
+
+        public void AddMoney(int amount)
+        {
+            if (amount <= 0) return;
+            s_SessionMoney += amount;
+            OnMoneyChanged?.Invoke(s_SessionMoney);
+            SetStatus($"Saldo: ${s_SessionMoney:N0} | Total Logam: {TotalMaterialsCollected}");
+        }
+
+        /// <summary>
+        /// Sells all owned units of a specific ore/gold tier (GOLD_XL, GOLD_L, GOLD_M, GOLD_S, SILVER, NICKEL, COPPER).
+        /// Returns total payout added to player cash balance.
+        /// </summary>
+        public int SellMaterialTier(string tierKey, int unitPrice, out int soldCount)
+        {
+            soldCount = 0;
+            if (string.IsNullOrEmpty(tierKey) || unitPrice <= 0) return 0;
+
+            string key = tierKey.Trim().ToUpperInvariant();
+            switch (key)
+            {
+                case "GOLD_XL": soldCount = m_GoldCountXL; m_GoldCountXL = 0; break;
+                case "GOLD_L":  soldCount = m_GoldCountL;  m_GoldCountL  = 0; break;
+                case "GOLD_M":  soldCount = m_GoldCountM;  m_GoldCountM  = 0; break;
+                case "GOLD_S":  soldCount = m_GoldCountS;  m_GoldCountS  = 0; break;
+                case "SILVER":  soldCount = m_SilverCount; m_SilverCount = 0; break;
+                case "NICKEL":  soldCount = m_NickelCount; m_NickelCount = 0; break;
+                case "COPPER":  soldCount = m_CopperCount; m_CopperCount = 0; break;
+                default: return 0;
+            }
+
+            if (soldCount <= 0) return 0;
+
+            int payout = soldCount * unitPrice;
+            RefreshGoldStackSlotAfterSale();
+            SyncSessionGold();
+            AddMoney(payout);
+            UpdateUI();
+            OnInventoryUpdated?.Invoke();
+            return payout;
+        }
+
+        private void RefreshGoldStackSlotAfterSale()
+        {
+            int slotIndex = FindGoldStackSlotIndex();
+            if (slotIndex < 0) return;
+
+            if (TotalMaterialsCollected > 0)
+            {
+                m_Slots[slotIndex].itemDisplayName = BuildMaterialSlotLabel();
+            }
+            else
+            {
+                if (m_Slots[slotIndex].itemGameObject != null)
+                {
+                    Destroy(m_Slots[slotIndex].itemGameObject);
+                }
+                m_Slots[slotIndex].isOccupied = false;
+                m_Slots[slotIndex].itemGameObject = null;
+                m_Slots[slotIndex].grabInteractable = null;
+                m_Slots[slotIndex].itemName = "";
+                m_Slots[slotIndex].itemDisplayName = "";
+            }
+        }
+
+        public int GetMaterialCount(string materialKey)
+        {
+            if (string.IsNullOrEmpty(materialKey)) return 0;
+            switch (materialKey.Trim().ToUpperInvariant())
+            {
+                case "GOLD": return TotalGoldCollected;
+                case "SILVER": return m_SilverCount;
+                case "NICKEL": return m_NickelCount;
+                case "COPPER": return m_CopperCount;
+                default: return 0;
+            }
+        }
 
         public bool IsOpen => m_IsOpen;
 
@@ -869,17 +994,27 @@ namespace ProspectorJourney.Room
         {
             if (grab == null || slotIndex < 0 || slotIndex >= maxSlots) return false;
 
-            // Merge popped stack nuggets back into existing gold stack so they don't eat multiple slots.
+            // Merge popped stack nuggets (gold or other metals) back into existing ore stack so they don't eat multiple slots.
             GameObject candidateGo = grab.gameObject;
             int existingGoldSlot = FindGoldStackSlotIndex();
-            if (existingGoldSlot >= 0 && candidateGo.name.StartsWith("Gold_Nugget", StringComparison.OrdinalIgnoreCase))
+            if (existingGoldSlot >= 0 &&
+                (candidateGo.name.StartsWith("Gold_Nugget", StringComparison.OrdinalIgnoreCase) ||
+                 candidateGo.name.StartsWith("Ore_Nugget", StringComparison.OrdinalIgnoreCase)))
             {
-                string tierKey = candidateGo.name.EndsWith("_XL", StringComparison.OrdinalIgnoreCase) ? "XL" :
-                                 candidateGo.name.EndsWith("_L", StringComparison.OrdinalIgnoreCase) ? "L" :
-                                 candidateGo.name.EndsWith("_M", StringComparison.OrdinalIgnoreCase) ? "M" : "S";
+                string matKey = "Gold";
+                string tierKey = "S";
+                if (candidateGo.name.IndexOf("Copper", StringComparison.OrdinalIgnoreCase) >= 0) matKey = "Copper";
+                else if (candidateGo.name.IndexOf("Nickel", StringComparison.OrdinalIgnoreCase) >= 0) matKey = "Nickel";
+                else if (candidateGo.name.IndexOf("Silver", StringComparison.OrdinalIgnoreCase) >= 0) matKey = "Silver";
+                else
+                {
+                    tierKey = candidateGo.name.EndsWith("_XL", StringComparison.OrdinalIgnoreCase) ? "XL" :
+                              candidateGo.name.EndsWith("_L", StringComparison.OrdinalIgnoreCase) ? "L" :
+                              candidateGo.name.EndsWith("_M", StringComparison.OrdinalIgnoreCase) ? "M" : "S";
+                }
                 ForceDetachFromInteractors(grab);
                 Destroy(candidateGo);
-                AddCollectedGold(tierKey, FormatDisplayName(candidateGo.name), null, null, 1f);
+                AddCollectedMaterial(matKey, tierKey, FormatDisplayName(candidateGo.name), null, null, 1f);
                 return true;
             }
 
@@ -945,16 +1080,89 @@ namespace ProspectorJourney.Room
             return parts.Count > 0 ? string.Join(" ", parts) : "0";
         }
 
+        private string BuildMaterialSlotLabel()
+        {
+            int gold = TotalGoldCollected;
+            int total = TotalMaterialsCollected;
+            if (total <= 0) return "";
+
+            int distinctTypes = (gold > 0 ? 1 : 0) + (m_SilverCount > 0 ? 1 : 0) + (m_NickelCount > 0 ? 1 : 0) + (m_CopperCount > 0 ? 1 : 0);
+            if (distinctTypes == 1)
+            {
+                if (gold > 0) return $"Emas x{gold} ({BuildGoldBreakdownText()})";
+                if (m_SilverCount > 0) return $"Perak x{m_SilverCount}";
+                if (m_NickelCount > 0) return $"Nikel x{m_NickelCount}";
+                return $"Tembaga x{m_CopperCount}";
+            }
+
+            var parts = new List<string>(4);
+            if (gold > 0) parts.Add($"Au:{gold}");
+            if (m_SilverCount > 0) parts.Add($"Ag:{m_SilverCount}");
+            if (m_NickelCount > 0) parts.Add($"Ni:{m_NickelCount}");
+            if (m_CopperCount > 0) parts.Add($"Cu:{m_CopperCount}");
+            return $"Logam x{total} ({string.Join(" ", parts)})";
+        }
+
+        private void CacheMaterialVisual(string matKey, Mesh mesh, Material mat, float scaleMultiplier)
+        {
+            if (mesh == null && mat == null) return;
+            m_MaterialVisuals.TryGetValue(matKey, out var existing);
+            if (mesh != null) existing.mesh = mesh;
+            if (mat != null) existing.material = mat;
+            if (scaleMultiplier > 0f) existing.scale = Mathf.Max(0.1f, scaleMultiplier);
+            else if (existing.scale <= 0f) existing.scale = 1f;
+            m_MaterialVisuals[matKey] = existing;
+        }
+
         public bool AddCollectedGold(string tierSizeKey, string displayName, Mesh nuggetMesh, Material nuggetMaterial, float scaleMultiplier)
         {
-            string key = string.IsNullOrEmpty(tierSizeKey) ? "S" : tierSizeKey.Trim().ToUpperInvariant();
-            if (key == "XL") m_GoldCountXL++;
-            else if (key == "L") m_GoldCountL++;
-            else if (key == "M") m_GoldCountM++;
-            else { key = "S"; m_GoldCountS++; }
+            return AddCollectedMaterial("Gold", tierSizeKey, displayName, nuggetMesh, nuggetMaterial, scaleMultiplier);
+        }
 
-            int total = TotalGoldCollected;
-            string slotLabel = $"Emas x{total} ({BuildGoldBreakdownText()})";
+        public bool AddCollectedMaterial(string materialKey, string tierSizeKey, string displayName, Mesh nuggetMesh, Material nuggetMaterial, float scaleMultiplier)
+        {
+            string matKey = string.IsNullOrEmpty(materialKey) ? "Gold" : materialKey.Trim();
+            string matUpper = matKey.ToUpperInvariant();
+            string sizeKey = string.IsNullOrEmpty(tierSizeKey) ? "S" : tierSizeKey.Trim().ToUpperInvariant();
+            string sampleGoName;
+            string defaultLabel;
+
+            if (matUpper == "COPPER")
+            {
+                m_CopperCount++;
+                matKey = "Copper";
+                sampleGoName = "Ore_Nugget_Copper";
+                defaultLabel = "Bongkahan Tembaga (Copper)";
+            }
+            else if (matUpper == "NICKEL")
+            {
+                m_NickelCount++;
+                matKey = "Nickel";
+                sampleGoName = "Ore_Nugget_Nickel";
+                defaultLabel = "Bongkahan Nikel (Nickel)";
+            }
+            else if (matUpper == "SILVER")
+            {
+                m_SilverCount++;
+                matKey = "Silver";
+                sampleGoName = "Ore_Nugget_Silver";
+                defaultLabel = "Bongkahan Perak (Silver)";
+            }
+            else
+            {
+                matKey = "Gold";
+                if (sizeKey == "XL") m_GoldCountXL++;
+                else if (sizeKey == "L") m_GoldCountL++;
+                else if (sizeKey == "M") m_GoldCountM++;
+                else { sizeKey = "S"; m_GoldCountS++; }
+                sampleGoName = $"Gold_Nugget_{sizeKey}";
+                defaultLabel = $"Bongkahan Emas ({sizeKey})";
+            }
+
+            CacheMaterialVisual(matKey, nuggetMesh, nuggetMaterial, scaleMultiplier);
+
+            int total = TotalMaterialsCollected;
+            string slotLabel = BuildMaterialSlotLabel();
 
             int slotIndex = FindGoldStackSlotIndex();
             if (slotIndex == -1)
@@ -966,7 +1174,7 @@ namespace ProspectorJourney.Room
             {
                 if (m_Slots[slotIndex].itemGameObject == null && nuggetMesh != null)
                 {
-                    GameObject sampleGo = CreateGrabbableGoldNugget($"Gold_Nugget_{key}", nuggetMesh, nuggetMaterial, scaleMultiplier);
+                    GameObject sampleGo = CreateGrabbableGoldNugget(sampleGoName, nuggetMesh, nuggetMaterial, scaleMultiplier);
                     sampleGo.transform.SetParent(storedItemsContainer, false);
                     sampleGo.SetActive(false);
                     m_Slots[slotIndex].itemGameObject = sampleGo;
@@ -979,15 +1187,16 @@ namespace ProspectorJourney.Room
             }
 
             PlaySound(storeClip);
-            SyncSessionGold(nuggetMesh, nuggetMaterial, scaleMultiplier);
-            string toastTitle = string.IsNullOrEmpty(displayName) ? $"Bongkahan Emas ({key})" : displayName;
-            SetStatus($"{toastTitle} tersimpan! Total Emas: {total}");
+            SyncSessionGold(matKey, nuggetMesh, nuggetMaterial, scaleMultiplier);
+            string toastTitle = string.IsNullOrEmpty(displayName) ? defaultLabel : displayName;
+            SetStatus($"{toastTitle} tersimpan! Total Logam: {total}");
             ShowToast($"[+] {toastTitle} -> Tas (Total: {total})");
             UpdateUI();
+            OnInventoryUpdated?.Invoke();
             return true;
         }
 
-        private void SyncSessionGold(Mesh nuggetMesh = null, Material nuggetMaterial = null, float scaleMultiplier = 0f)
+        private void SyncSessionGold(string matKey = null, Mesh nuggetMesh = null, Material nuggetMaterial = null, float scaleMultiplier = 0f)
         {
             if (!ShouldPersistGoldInCurrentScene()) return;
 
@@ -995,22 +1204,38 @@ namespace ProspectorJourney.Room
             s_SessionGoldM = m_GoldCountM;
             s_SessionGoldL = m_GoldCountL;
             s_SessionGoldXL = m_GoldCountXL;
+            s_SessionSilver = m_SilverCount;
+            s_SessionNickel = m_NickelCount;
+            s_SessionCopper = m_CopperCount;
             if (nuggetMesh != null) s_SessionNuggetMesh = nuggetMesh;
             if (nuggetMaterial != null) s_SessionNuggetMaterial = nuggetMaterial;
             if (scaleMultiplier > 0f) s_SessionNuggetScale = Mathf.Max(0.1f, scaleMultiplier);
+            if (!string.IsNullOrEmpty(matKey) && m_MaterialVisuals.TryGetValue(matKey, out var cached))
+            {
+                s_SessionMaterialVisuals[matKey] = cached;
+            }
         }
 
         private void RestoreSessionGoldIfNeeded()
         {
             if (!ShouldPersistGoldInCurrentScene()) return;
 
-            int sessionTotal = s_SessionGoldS + s_SessionGoldM + s_SessionGoldL + s_SessionGoldXL;
-            if (sessionTotal <= 0 || TotalGoldCollected > 0 || m_Slots == null) return;
+            int sessionTotal = s_SessionGoldS + s_SessionGoldM + s_SessionGoldL + s_SessionGoldXL
+                             + s_SessionSilver + s_SessionNickel + s_SessionCopper;
+            if (sessionTotal <= 0 || TotalMaterialsCollected > 0 || m_Slots == null) return;
 
             m_GoldCountS = s_SessionGoldS;
             m_GoldCountM = s_SessionGoldM;
             m_GoldCountL = s_SessionGoldL;
             m_GoldCountXL = s_SessionGoldXL;
+            m_SilverCount = s_SessionSilver;
+            m_NickelCount = s_SessionNickel;
+            m_CopperCount = s_SessionCopper;
+
+            foreach (var kv in s_SessionMaterialVisuals)
+            {
+                m_MaterialVisuals[kv.Key] = kv.Value;
+            }
 
             int slotIndex = FindGoldStackSlotIndex();
             if (slotIndex == -1) slotIndex = GetFirstEmptySlot();
@@ -1047,7 +1272,7 @@ namespace ProspectorJourney.Room
 
             m_Slots[slotIndex].isOccupied = true;
             m_Slots[slotIndex].itemName = GOLD_STACK_ITEM_NAME;
-            m_Slots[slotIndex].itemDisplayName = $"Emas x{TotalGoldCollected} ({BuildGoldBreakdownText()})";
+            m_Slots[slotIndex].itemDisplayName = BuildMaterialSlotLabel();
         }
 
         private GameObject CreateGrabbableGoldNugget(string goName, Mesh mesh, Material mat, float scaleMultiplier)
@@ -1083,10 +1308,24 @@ namespace ProspectorJourney.Room
 
             var slot = m_Slots[slotIndex];
             bool isGoldStack = slot.itemName == GOLD_STACK_ITEM_NAME;
-            bool keepStackAfterPop = isGoldStack && TotalGoldCollected > 1;
+            bool keepStackAfterPop = isGoldStack && TotalMaterialsCollected > 1;
 
             GameObject itemGo = slot.itemGameObject;
             XRGrabInteractable grab = slot.grabInteractable;
+
+            string poppedMaterialKey = "Gold";
+            string poppedSizeKey = "S";
+            string poppedLabel = "1x Bongkahan Emas";
+            if (isGoldStack)
+            {
+                if (m_GoldCountS > 0) { poppedMaterialKey = "Gold"; poppedSizeKey = "S"; poppedLabel = "1x Bongkahan Emas (S)"; }
+                else if (m_GoldCountM > 0) { poppedMaterialKey = "Gold"; poppedSizeKey = "M"; poppedLabel = "1x Bongkahan Emas (M)"; }
+                else if (m_GoldCountL > 0) { poppedMaterialKey = "Gold"; poppedSizeKey = "L"; poppedLabel = "1x Bongkahan Emas (L)"; }
+                else if (m_GoldCountXL > 0) { poppedMaterialKey = "Gold"; poppedSizeKey = "XL"; poppedLabel = "1x Bongkahan Emas (XL)"; }
+                else if (m_SilverCount > 0) { poppedMaterialKey = "Silver"; poppedLabel = "1x Bongkahan Perak"; }
+                else if (m_NickelCount > 0) { poppedMaterialKey = "Nickel"; poppedLabel = "1x Bongkahan Nikel"; }
+                else if (m_CopperCount > 0) { poppedMaterialKey = "Copper"; poppedLabel = "1x Bongkahan Tembaga"; }
+            }
 
             if (itemGo == null)
             {
@@ -1095,19 +1334,21 @@ namespace ProspectorJourney.Room
                 return false;
             }
 
-            if (keepStackAfterPop)
+            if (isGoldStack && m_MaterialVisuals.TryGetValue(poppedMaterialKey, out var cachedVis) && cachedVis.mesh != null)
+            {
+                if (!keepStackAfterPop && slot.itemGameObject != null)
+                {
+                    Destroy(slot.itemGameObject);
+                }
+                string goName = poppedMaterialKey == "Gold" ? $"Gold_Nugget_{poppedSizeKey}" : $"Ore_Nugget_{poppedMaterialKey}";
+                itemGo = CreateGrabbableGoldNugget(goName, cachedVis.mesh, cachedVis.material, cachedVis.scale);
+                grab = itemGo.GetComponent<XRGrabInteractable>();
+            }
+            else if (keepStackAfterPop)
             {
                 itemGo = Instantiate(itemGo);
                 itemGo.name = slot.itemGameObject.name;
                 grab = itemGo.GetComponent<XRGrabInteractable>() ?? itemGo.GetComponentInChildren<XRGrabInteractable>(true);
-                CharacterController cc = FindFirstObjectByType<CharacterController>();
-                if (cc != null)
-                {
-                    foreach (var col in itemGo.GetComponentsInChildren<Collider>(true))
-                    {
-                        if (col != null) Physics.IgnoreCollision(cc, col);
-                    }
-                }
             }
             else if (grab == null)
             {
@@ -1191,13 +1432,16 @@ namespace ProspectorJourney.Room
                 else if (m_GoldCountM > 0) m_GoldCountM--;
                 else if (m_GoldCountL > 0) m_GoldCountL--;
                 else if (m_GoldCountXL > 0) m_GoldCountXL--;
+                else if (m_SilverCount > 0) m_SilverCount--;
+                else if (m_NickelCount > 0) m_NickelCount--;
+                else if (m_CopperCount > 0) m_CopperCount--;
                 SyncSessionGold();
             }
 
-            if (keepStackAfterPop && TotalGoldCollected > 0)
+            if (keepStackAfterPop && TotalMaterialsCollected > 0)
             {
-                slot.itemDisplayName = $"Emas x{TotalGoldCollected} ({BuildGoldBreakdownText()})";
-                retrievedName = "1x Bongkahan Emas";
+                slot.itemDisplayName = BuildMaterialSlotLabel();
+                retrievedName = poppedLabel;
             }
             else
             {
@@ -1252,6 +1496,10 @@ namespace ProspectorJourney.Room
             }
 
             UpdateStoreButtonState();
+            if (statusText != null && (string.IsNullOrEmpty(statusText.text) || statusText.text.StartsWith("Saldo:")))
+            {
+                statusText.text = $"Saldo: ${s_SessionMoney:N0} | Total Logam: {TotalMaterialsCollected}";
+            }
         }
 
         public void SetStatus(string message)
@@ -1284,6 +1532,9 @@ namespace ProspectorJourney.Room
             if (s.IndexOf("hammer", StringComparison.OrdinalIgnoreCase) >= 0) return "Palu (Hammer)";
             if (s.IndexOf("bar", StringComparison.OrdinalIgnoreCase) >= 0) return "Batangan Emas (Gold Bar)";
             if (s.IndexOf("pouch", StringComparison.OrdinalIgnoreCase) >= 0) return "Kantong Emas (Gold Pouch)";
+            if (s.IndexOf("ore_nugget_copper", StringComparison.OrdinalIgnoreCase) >= 0) return "Bongkahan Tembaga (Copper)";
+            if (s.IndexOf("ore_nugget_nickel", StringComparison.OrdinalIgnoreCase) >= 0) return "Bongkahan Nikel (Nickel)";
+            if (s.IndexOf("ore_nugget_silver", StringComparison.OrdinalIgnoreCase) >= 0) return "Bongkahan Perak (Silver)";
             if (s.IndexOf("nugget_xl", StringComparison.OrdinalIgnoreCase) >= 0) return "Bongkahan Emas Raksasa (XL)";
             if (s.IndexOf("nugget_large", StringComparison.OrdinalIgnoreCase) >= 0) return "Bongkahan Emas Besar";
             if (s.IndexOf("nugget_medium", StringComparison.OrdinalIgnoreCase) >= 0) return "Bongkahan Emas Sedang";

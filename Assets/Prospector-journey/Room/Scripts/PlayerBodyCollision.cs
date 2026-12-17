@@ -21,7 +21,7 @@ namespace ProspectorJourney.Room
         [Header("Body Capsule Settings")]
         [SerializeField] private float defaultHeadHeight = 1.67f;
         [SerializeField] private float bodyRadius = 0.24f;
-        [SerializeField] private float stepOffset = 0.08f;
+        [SerializeField] private float stepOffset = 0.32f;
         [SerializeField] private float skinWidth = 0.025f;
         [SerializeField] private float minHeadHeight = 0.85f;
         [SerializeField] private float maxHeadHeight = 2.05f;
@@ -181,6 +181,13 @@ namespace ProspectorJourney.Room
             return m_CameraTransform != null ? m_CameraTransform.localPosition : Vector3.zero;
         }
 
+        public void SyncAfterSpawnReset()
+        {
+            m_PrevRawCamLocal = ReadRawHmdLocalPosition();
+            m_VerticalVelocity = 0f;
+            m_Initialized = true;
+        }
+
         private void ConfigureCharacterController()
         {
             if (m_CharacterController == null) return;
@@ -247,15 +254,17 @@ namespace ProspectorJourney.Room
                     }
                 }
 
-                // Ensure TeleportationArea on Environment2 registers child colliders
+                // Keep Environment2 TeleportationArea strictly limited to its curated playable ground colliders
+                // (never auto-registering trees, rocks, or off-map mountain ridges as teleport targets).
                 var teleArea = env2.GetComponent<UnityEngine.XR.Interaction.Toolkit.Locomotion.Teleportation.TeleportationArea>();
-                if (teleArea != null)
+                if (teleArea != null && teleArea.colliders.Count == 0)
                 {
                     var childCols = env2.GetComponentsInChildren<Collider>(true);
                     bool added = false;
                     foreach (var col in childCols)
                     {
-                        if (col != null && !col.isTrigger && !teleArea.colliders.Contains(col))
+                        if (col == null || col.isTrigger) continue;
+                        if (col.name == "Ground_01" || col.name.StartsWith("Ground_03"))
                         {
                             teleArea.colliders.Add(col);
                             added = true;

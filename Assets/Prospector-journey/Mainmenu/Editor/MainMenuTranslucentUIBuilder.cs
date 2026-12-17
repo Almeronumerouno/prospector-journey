@@ -55,8 +55,8 @@ namespace ProspectorJourney.UI.Editor
                 return;
             }
 
-            // Enlarge canvas display scale by 65% for high VR readability
-            canvasObj.transform.localScale = Vector3.one * 0.00165f;
+            // Scale proportionally for 1.55m follow distance (same full-frame angular size, zero 360° terrain/fence clipping)
+            canvasObj.transform.localScale = Vector3.one * 0.00114f;
 
             var controller = canvasObj.GetComponent<MainMenuVRController>();
             if (controller == null)
@@ -65,10 +65,23 @@ namespace ProspectorJourney.UI.Editor
                 return;
             }
 
-            // Tune VR follow position: closer (1.35m) and eye-height offset (+0.06m)
+            // Configure clean smooth head-following Lazy Follow at comfortable full-frame distance (1.55m)
+            Vector3 stationaryPos = new Vector3(0f, 1.65f, 1.55f);
+            canvasObj.transform.position = stationaryPos;
+            canvasObj.transform.rotation = Quaternion.identity;
+
             SerializedObject ctrlSO = new SerializedObject(controller);
-            ctrlSO.FindProperty("followDistance").floatValue = 1.35f;
-            ctrlSO.FindProperty("heightOffset").floatValue = 0.06f;
+            ctrlSO.FindProperty("enableLazyFollow").boolValue = true;
+            ctrlSO.FindProperty("stationaryWorldPosition").vector3Value = stationaryPos;
+            ctrlSO.FindProperty("stationaryWorldEuler").vector3Value = Vector3.zero;
+            ctrlSO.FindProperty("followDistance").floatValue = 1.55f;
+            ctrlSO.FindProperty("heightOffset").floatValue = 0f;
+            ctrlSO.FindProperty("deadzoneAngle").floatValue = 14f;
+            ctrlSO.FindProperty("catchUpThreshold").floatValue = 1.5f;
+            ctrlSO.FindProperty("followSpeed").floatValue = 5.0f;
+            ctrlSO.FindProperty("heightSpeed").floatValue = 4.0f;
+            ctrlSO.FindProperty("enableObstacleAvoidance").boolValue = false;
+            ctrlSO.FindProperty("enableSubtlePitch").boolValue = false;
             ctrlSO.ApplyModifiedProperties();
 
             Transform boardBg = canvasObj.transform.Find("Board_Background");
@@ -325,7 +338,7 @@ namespace ProspectorJourney.UI.Editor
             Button turnPrevBtn, turnNextBtn;
             CreateOptionRow(settingsPanel, font, "Row_TurnType", "TURN TYPE", "SNAP",
                 "Btn_TurnPrev", "Btn_TurnNext", "Text_TurnValue",
-                new Vector2(0f, 95f),
+                new Vector2(0f, 140f),
                 out turnValueText, out turnPrevBtn, out turnNextBtn);
 
             // Row 2: Locomotion Type
@@ -333,7 +346,7 @@ namespace ProspectorJourney.UI.Editor
             Button locoPrevBtn, locoNextBtn;
             CreateOptionRow(settingsPanel, font, "Row_LocomotionType", "LOCOMOTION TYPE", "TELEPORT",
                 "Btn_LocoPrev", "Btn_LocoNext", "Text_LocoValue",
-                new Vector2(0f, 5f),
+                new Vector2(0f, 52f),
                 out locoValueText, out locoPrevBtn, out locoNextBtn);
 
             // Row 3: Audio Volume
@@ -341,8 +354,16 @@ namespace ProspectorJourney.UI.Editor
             Button audioPrevBtn, audioNextBtn;
             CreateOptionRow(settingsPanel, font, "Row_AudioVolume", "AUDIO VOLUME", "100%",
                 "Btn_AudioPrev", "Btn_AudioNext", "Text_AudioValue",
-                new Vector2(0f, -85f),
+                new Vector2(0f, -36f),
                 out audioValueText, out audioPrevBtn, out audioNextBtn);
+
+            // Row 4: Far Grab
+            TextMeshProUGUI farGrabValueText;
+            Button farGrabPrevBtn, farGrabNextBtn;
+            CreateOptionRow(settingsPanel, font, "Row_FarGrab", "FAR GRAB", "ON",
+                "Btn_FarGrabPrev", "Btn_FarGrabNext", "Text_FarGrabValue",
+                new Vector2(0f, -124f),
+                out farGrabValueText, out farGrabPrevBtn, out farGrabNextBtn);
 
             // Save and Exit Button (clean bordered button at the bottom)
             GameObject saveBtnObj = new GameObject("Btn_SaveAndExit", typeof(RectTransform));
@@ -386,12 +407,15 @@ namespace ProspectorJourney.UI.Editor
             so.FindProperty("turnTypeText").objectReferenceValue = turnValueText;
             so.FindProperty("locomotionTypeText").objectReferenceValue = locoValueText;
             so.FindProperty("audioVolumeText").objectReferenceValue = audioValueText;
+            so.FindProperty("farGrabText").objectReferenceValue = farGrabValueText;
             so.FindProperty("turnPrevButton").objectReferenceValue = turnPrevBtn;
             so.FindProperty("turnNextButton").objectReferenceValue = turnNextBtn;
             so.FindProperty("locomotionPrevButton").objectReferenceValue = locoPrevBtn;
             so.FindProperty("locomotionNextButton").objectReferenceValue = locoNextBtn;
             so.FindProperty("audioPrevButton").objectReferenceValue = audioPrevBtn;
             so.FindProperty("audioNextButton").objectReferenceValue = audioNextBtn;
+            so.FindProperty("farGrabPrevButton").objectReferenceValue = farGrabPrevBtn;
+            so.FindProperty("farGrabNextButton").objectReferenceValue = farGrabNextBtn;
             so.FindProperty("saveAndExitButton").objectReferenceValue = saveBtn;
             so.ApplyModifiedProperties();
         }
@@ -440,8 +464,23 @@ namespace ProspectorJourney.UI.Editor
                 }
             }
 
-            // Fix #3: Point OPEN TUTORIAL SCENE directly to Tutorial scene
-            ctrlSo.FindProperty("tutorialScene").stringValue = "Tutorial scene";
+            // Fix #3: Point OPEN TUTORIAL SCENE to Room scene (Tutorial Part 1: Cabin Prep -> Tutorial scene) & enable smooth head-follow at 1.55m (zero 360° scenery clipping)
+            Vector3 stationaryPos = new Vector3(0f, 1.65f, 1.55f);
+            canvasObj.transform.localScale = Vector3.one * 0.00114f;
+            canvasObj.transform.position = stationaryPos;
+            canvasObj.transform.rotation = Quaternion.identity;
+            ctrlSo.FindProperty("tutorialScene").stringValue = "Room scene";
+            ctrlSo.FindProperty("enableLazyFollow").boolValue = true;
+            ctrlSo.FindProperty("followDistance").floatValue = 1.55f;
+            ctrlSo.FindProperty("heightOffset").floatValue = 0f;
+            ctrlSo.FindProperty("deadzoneAngle").floatValue = 14f;
+            ctrlSo.FindProperty("catchUpThreshold").floatValue = 1.5f;
+            ctrlSo.FindProperty("followSpeed").floatValue = 5.0f;
+            ctrlSo.FindProperty("heightSpeed").floatValue = 4.0f;
+            ctrlSo.FindProperty("enableObstacleAvoidance").boolValue = false;
+            ctrlSo.FindProperty("enableSubtlePitch").boolValue = false;
+            ctrlSo.FindProperty("stationaryWorldPosition").vector3Value = stationaryPos;
+            ctrlSo.FindProperty("stationaryWorldEuler").vector3Value = Vector3.zero;
             ctrlSo.ApplyModifiedProperties();
 
             // Rebuild Settings_Panel with AUDIO VOLUME row
@@ -765,7 +804,7 @@ namespace ProspectorJourney.UI.Editor
             rowRT.anchorMax = new Vector2(0.5f, 0.5f);
             rowRT.pivot = new Vector2(0.5f, 0.5f);
             rowRT.anchoredPosition = localPos;
-            rowRT.sizeDelta = new Vector2(1040f, 90f);
+            rowRT.sizeDelta = new Vector2(1040f, 80f);
 
             Image rowImg = rowObj.AddComponent<Image>();
             rowImg.color = new Color(0f, 0f, 0f, 0f); // Completely transparent row matching reference photo

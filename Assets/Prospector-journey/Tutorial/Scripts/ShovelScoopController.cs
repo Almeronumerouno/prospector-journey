@@ -57,6 +57,8 @@ namespace ProspectorJourney.Tutorial
         public bool IsBladeInGround => m_IsBladeInGround;
         public float CurrentScoopTravel => m_ScoopTravel;
 
+        public event System.Action OnDirtScooped;
+
         public Vector3 BladeWorldCenter => bladeCenterPoint != null
             ? bladeCenterPoint.position
             : transform.TransformPoint(new Vector3(0f, 0.245f, 0.005f));
@@ -337,6 +339,7 @@ namespace ProspectorJourney.Tutorial
                 audioSource.PlayOneShot(scrapeClip, 0.85f);
 
             TriggerHandHaptic(0.40f, 0.12f);
+            OnDirtScooped?.Invoke();
         }
 
         private void TryPourOntoPan()

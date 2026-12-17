@@ -18,7 +18,7 @@ namespace ProspectorJourney.Tutorial
             float flyDuration,
             AudioClip collectClip)
         {
-            GameObject flyGo = new GameObject($"GoldFly_{tier.size}");
+            GameObject flyGo = new GameObject($"OreFly_{tier.materialType}_{tier.size}");
             flyGo.transform.SetPositionAndRotation(startWorldPos, startWorldRot);
             flyGo.transform.localScale = startLossyScale;
 
@@ -66,12 +66,19 @@ namespace ProspectorJourney.Tutorial
             }
 
             ProspectorInventory inv = ProspectorInventory.Instance;
-            if (inv != null)
+            if (inv != null && !tier.IsEmpty)
             {
                 string label = string.IsNullOrEmpty(tier.displayName)
-                    ? $"Bongkahan Emas ({tier.size})"
+                    ? $"{tier.materialType} ({tier.size})"
                     : tier.displayName;
-                inv.AddCollectedGold(tier.size.ToString(), label, tier.mesh, tier.material, tier.scaleMultiplier);
+                if (tier.materialType == PanningMaterialType.Gold)
+                {
+                    inv.AddCollectedGold(tier.size.ToString(), label, tier.mesh, tier.material, tier.scaleMultiplier);
+                }
+                else
+                {
+                    inv.AddCollectedMaterial(tier.materialType.ToString(), tier.size.ToString(), label, tier.mesh, tier.material, tier.scaleMultiplier);
+                }
             }
 
             Destroy(gameObject);

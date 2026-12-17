@@ -1,6 +1,9 @@
 using System.Collections.Generic;
 using Unity.XR.CoreUtils;
 using UnityEngine;
+using UnityEngine.XR.Interaction.Toolkit.Filtering;
+using UnityEngine.XR.Interaction.Toolkit.Interactables;
+using UnityEngine.XR.Interaction.Toolkit.Interactors;
 using UnityEngine.XR.Interaction.Toolkit.Locomotion.Comfort;
 using UnityEngine.XR.Interaction.Toolkit.Locomotion.Movement;
 using UnityEngine.XR.Interaction.Toolkit.Locomotion.Teleportation;
@@ -10,13 +13,26 @@ using UnityEngine.XR.Interaction.Toolkit.Samples.StarterAssets;
 namespace ProspectorJourney.UI
 {
     /// <summary>
-    /// Applies player preferences for Turn Type (Snap vs Continuous)
-    /// and Locomotion Type (Teleport vs Continuous Move) to the XR Origin rig.
+    /// Applies player preferences for Turn Type (Snap vs Continuous),
+    /// Locomotion Type (Teleport vs Continuous Move), Audio Volume, and Far Grab (ON/OFF) to the XR Origin rig.
     /// Handles both LocomotionProvider components/GameObjects and ControllerInputActionManager state.
     /// </summary>
     [DefaultExecutionOrder(-100)]
     public class VRSettingsApplier : MonoBehaviour
     {
+        public const string PrefFarGrab = "VR_FarGrab";
+        public const float DefaultNearGrabMaxDistance = 0.55f;
+
+        private static readonly GlobalFarGrabFilter s_FarGrabFilter = new GlobalFarGrabFilter();
+
+        public static bool IsFarGrabEnabled => PlayerPrefs.GetInt(PrefFarGrab, 1) == 1;
+
+        public static void SetFarGrabEnabled(bool enabled)
+        {
+            PlayerPrefs.SetInt(PrefFarGrab, enabled ? 1 : 0);
+            PlayerPrefs.Save();
+            ApplyCurrentSettings();
+        }
         private void Awake()
         {
             ApplySettingsToRig(gameObject);
@@ -25,6 +41,7 @@ namespace ProspectorJourney.UI
         private void Start()
         {
             ApplySettingsToRig(gameObject);
+            ProspectorJourney.Room.SimulatorMouseAimFix.TryAttachToActiveSimulator();
         }
 
         public static void ApplyCurrentSettings()
@@ -208,18 +225,20 @@ namespace ProspectorJourney.UI
                 }
             }
 
-            // 6. Ensure Environment2 terrain colliders are registered with TeleportationArea if in Tutorial scene
+            // 6. Keep Environment2 TeleportationArea strictly limited to curated playable ground colliders
+            // (never auto-registering trees, rocks, bushes, or off-map mountain ridges as teleport targets).
             var env2 = GameObject.Find("Environment2");
             if (env2 != null)
             {
                 var teleArea = env2.GetComponent<TeleportationArea>();
-                if (teleArea != null)
+                if (teleArea != null && teleArea.colliders.Count == 0)
                 {
                     var childCols = env2.GetComponentsInChildren<Collider>(true);
                     bool addedAny = false;
                     foreach (var col in childCols)
                     {
-                        if (col != null && !col.isTrigger && !teleArea.colliders.Contains(col))
+                        if (col == null || col.isTrigger) continue;
+                        if (col.name == "Ground_01" || col.name.StartsWith("Ground_03"))
                         {
                             teleArea.colliders.Add(col);
                             addedAny = true;
@@ -233,7 +252,91 @@ namespace ProspectorJourney.UI
                 }
             }
 
-            Debug.Log($"[VRSettingsApplier] Successfully applied to '{rigObject.name}': Turn={(turnType == 0 ? "SNAP" : "CONTINUOUS")} (snapTurn={(snapTurn != null ? snapTurn.enabled.ToString() : "null")}, contTurn={(continuousTurn != null ? continuousTurn.enabled.ToString() : "null")}), Locomotion={(locoType == 0 ? "TELEPORT" : "CONTINUOUS")} (teleport={(teleportation != null ? teleportation.enabled.ToString() : "null")}, contMove={(continuousMove != null ? continuousMove.enabled.ToString() : "null")}, inputManagers={inputManagers.Length})");
+            // 7. Apply global Far Grab (ON/OFF) filter to all NearFarInteractors without disabling UI far casting
+            bool farGrabEnabled = IsFarGrabEnabled;
+            var nearFarInteractors = rigObject.GetComponentsInChildren<NearFarInteractor>(true);
+            foreach (var nf in nearFarInteractors)
+            {
+                if (nf == null) continue;
+                // Keep far casting active so World-Space UI ray clicks, doors, and teleports always work;
+                // GlobalFarGrabFilter selectively restricts XRGrabInteractable distance when Far Grab is OFF.
+                nf.enableFarCasting = true;
+                nf.hoverFilters.Remove(s_FarGrabFilter);
+                nf.hoverFilters.Add(s_FarGrabFilter);
+                nf.selectFilters.Remove(s_FarGrabFilter);
+                nf.selectFilters.Add(s_FarGrabFilter);
+            }
+
+            // Refresh all XRRestingProp instances so existing scene props update live when toggled in Pause Menu
+            var restingProps = Object.FindObjectsByType<ProspectorJourney.Room.XRRestingProp>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            foreach (var prop in restingProps)
+            {
+                if (prop != null)
+                    prop.ApplyGlobalFarGrabSetting(farGrabEnabled);
+            }
+
+            Debug.Log($"[VRSettingsApplier] Successfully applied to '{rigObject.name}': Turn={(turnType == 0 ? "SNAP" : "CONTINUOUS")} (snapTurn={(snapTurn != null ? snapTurn.enabled.ToString() : "null")}, contTurn={(continuousTurn != null ? continuousTurn.enabled.ToString() : "null")}), Locomotion={(locoType == 0 ? "TELEPORT" : "CONTINUOUS")} (teleport={(teleportation != null ? teleportation.enabled.ToString() : "null")}, contMove={(continuousMove != null ? continuousMove.enabled.ToString() : "null")}, inputManagers={inputManagers.Length}), FarGrab={(farGrabEnabled ? "ON" : "OFF")} (interactors={nearFarInteractors.Length}, restingProps={restingProps.Length})");
+        }
+
+        private sealed class GlobalFarGrabFilter : IXRHoverFilter, IXRSelectFilter
+        {
+            public bool canProcess => true;
+
+            public bool Process(IXRHoverInteractor interactor, IXRHoverInteractable interactable)
+            {
+                if (IsFarGrabEnabled)
+                    return true;
+
+                if (interactor is not NearFarInteractor nearFar || interactable is not XRGrabInteractable grab)
+                    return true;
+
+                if (grab.interactorsSelecting.Contains(nearFar))
+                    return true;
+
+                return IsWithinDirectReach(nearFar, grab, DefaultNearGrabMaxDistance);
+            }
+
+            public bool Process(IXRSelectInteractor interactor, IXRSelectInteractable interactable)
+            {
+                if (IsFarGrabEnabled)
+                    return true;
+
+                if (interactor is XRSocketInteractor)
+                    return true;
+
+                if (interactor is not NearFarInteractor nearFar || interactable is not XRGrabInteractable grab)
+                    return true;
+
+                if (grab.interactorsSelecting.Contains(nearFar))
+                    return true;
+
+                return IsWithinDirectReach(nearFar, grab, DefaultNearGrabMaxDistance);
+            }
+
+            private static bool IsWithinDirectReach(NearFarInteractor nearFar, XRGrabInteractable grab, float maxDirectDist)
+            {
+                Vector3 handPos = nearFar.transform.position;
+                float maxDistSq = maxDirectDist * maxDirectDist;
+
+                if (grab.colliders != null && grab.colliders.Count > 0)
+                {
+                    float minSq = float.MaxValue;
+                    for (int i = 0; i < grab.colliders.Count; i++)
+                    {
+                        Collider col = grab.colliders[i];
+                        if (col == null || !col.enabled) continue;
+                        Vector3 closest = (col is MeshCollider mc && !mc.convex)
+                            ? col.bounds.ClosestPoint(handPos)
+                            : col.ClosestPoint(handPos);
+                        float sq = (closest - handPos).sqrMagnitude;
+                        if (sq < minSq) minSq = sq;
+                    }
+                    if (minSq < float.MaxValue)
+                        return minSq <= maxDistSq;
+                }
+
+                return (grab.transform.position - handPos).sqrMagnitude <= maxDistSq;
+            }
         }
 
         private static Transform FindLocomotionChild(Transform parent, string targetName)

@@ -32,31 +32,71 @@ MonoBehaviour:
   jerkGraceTime: 0.1
   maxAllowedTiltAngle: 48
   tiltGraceTime: 0.14
+  materialDrops:
+  - materialType: 4
+    displayName: Kosong (Zonk)
+    weight: 30
+    mesh: {fileID: 0}
+    material: {fileID: 0}
+    scaleMultiplier: 1
+    sparkleColor: {r: 0.65, g: 0.62, b: 0.56, a: 1}
+  - materialType: 3
+    displayName: Bongkahan Tembaga (Copper)
+    weight: 28
+    mesh: {fileID: -2432090755550338912, guid: a98a618dd5e1db94cb079d29c3cd004f, type: 3}
+    material: {fileID: 2100000, guid: 431d79e663a4d13418c1a8974d91b6a3, type: 2}
+    scaleMultiplier: 1
+    sparkleColor: {r: 0.9, g: 0.5, b: 0.26, a: 1}
+  - materialType: 2
+    displayName: Bongkahan Nikel (Nickel)
+    weight: 20
+    mesh: {fileID: -2432090755550338912, guid: af8dcf2d3110c8b419e16ad2ac1eae5a, type: 3}
+    material: {fileID: 2100000, guid: 531cf78e9f8b0af4a8c320d3180a5bc1, type: 2}
+    scaleMultiplier: 1
+    sparkleColor: {r: 0.75, g: 0.76, b: 0.72, a: 1}
+  - materialType: 1
+    displayName: Bongkahan Perak (Silver)
+    weight: 13
+    mesh: {fileID: -2432090755550338912, guid: f9e2f095c624388408e468d45f91ab48, type: 3}
+    material: {fileID: 2100000, guid: 63fcda456af7f384f9bee245caee16f2, type: 2}
+    scaleMultiplier: 1
+    sparkleColor: {r: 0.88, g: 0.95, b: 1, a: 1}
+  - materialType: 0
+    displayName: Bongkahan Emas (Gold)
+    weight: 9
+    mesh: {fileID: -2432090755550338912, guid: 9fefe1c8df1c4404d91984740b7302b2, type: 3}
+    material: {fileID: 2100000, guid: 88ca820309a74794180915923f4f7bef, type: 2}
+    scaleMultiplier: 1
+    sparkleColor: {r: 1, g: 0.85, b: 0.25, a: 1}
   goldRevealCollectDelay: 1.4
   goldFlyDuration: 0.65
   goldRarities:
-  - size: 0
+  - materialType: 0
+    size: 0
     displayName: Bongkahan Emas Kecil (S)
     weight: 55
     mesh: {fileID: -2432090755550338912, guid: 9fefe1c8df1c4404d91984740b7302b2, type: 3}
     material: {fileID: 2100000, guid: 88ca820309a74794180915923f4f7bef, type: 2}
     scaleMultiplier: 0.9
     sparkleColor: {r: 1, g: 0.85, b: 0.25, a: 1}
-  - size: 1
+  - materialType: 0
+    size: 1
     displayName: Bongkahan Emas Sedang (M)
     weight: 27
     mesh: {fileID: -2432090755550338912, guid: 00a8ff594909494418ebbcc2a25a9700, type: 3}
     material: {fileID: 2100000, guid: 88ca820309a74794180915923f4f7bef, type: 2}
     scaleMultiplier: 1
     sparkleColor: {r: 1, g: 0.82, b: 0.2, a: 1}
-  - size: 2
+  - materialType: 0
+    size: 2
     displayName: Bongkahan Emas Besar (L)
     weight: 14
     mesh: {fileID: -2432090755550338912, guid: fb92bb3a707c0eb47a6a3072f669f8c8, type: 3}
     material: {fileID: 2100000, guid: 88ca820309a74794180915923f4f7bef, type: 2}
     scaleMultiplier: 0.85
     sparkleColor: {r: 1, g: 0.78, b: 0.15, a: 1}
-  - size: 3
+  - materialType: 0
+    size: 3
     displayName: Bongkahan Emas Raksasa (XL)
     weight: 4
     mesh: {fileID: -2432090755550338912, guid: fb92bb3a707c0eb47a6a3072f669f8c8, type: 3}

@@ -19,6 +19,12 @@ namespace ProspectorJourney.Room
         [SerializeField] private string targetSceneName = "Village";
         [Tooltip("Jika aktif, pemain wajib membawa Sekop & Gold Pan sebelum bisa melewati pintu.")]
         [SerializeField] private bool requireToolsToTransition = true;
+        [Tooltip("Label aksi kustom pada prompt pintu (opsional, mis. 'Masuk Toko Emas').")]
+        [SerializeField] private string customPromptAction = "";
+        [Tooltip("Nama GameObject spawn anchor di scene tujuan (opsional, mis. 'Anchor_GoldBuyer_Door').")]
+        [SerializeField] private string targetSpawnAnchorName = "";
+
+        public static string PendingSpawnAnchorName { get; set; }
 
         [Header("Proximity Detection")]
         [Tooltip("Jarak maksimal pemain dari pintu agar interaksi aktif (meter).")]
@@ -390,7 +396,8 @@ namespace ProspectorJourney.Room
             yield return StartCoroutine(FadeToBlack(fadeDuration));
 
             // 4. Asynchronously load target scene
-            Debug.Log($"[DoorSceneTransition] Berpindah ke scene: '{targetSceneName}'...");
+            PendingSpawnAnchorName = targetSpawnAnchorName;
+            Debug.Log($"[DoorSceneTransition] Berpindah ke scene: '{targetSceneName}' (spawnAnchor='{targetSpawnAnchorName}')...");
             var asyncOp = SceneManager.LoadSceneAsync(targetSceneName);
             if (asyncOp == null)
             {
@@ -475,7 +482,9 @@ namespace ProspectorJourney.Room
             if (promptText == null) return;
 
             bool isEntering = !string.IsNullOrEmpty(targetSceneName) && targetSceneName.IndexOf("Room", System.StringComparison.OrdinalIgnoreCase) >= 0;
-            string actionText = isEntering ? "Masuk Rumah" : "Keluar Rumah";
+            string actionText = !string.IsNullOrEmpty(customPromptAction)
+                ? customPromptAction
+                : (isEntering ? "Masuk Rumah" : "Keluar Rumah");
             string blockedTitle = isEntering ? "Belum Bisa Masuk!" : "Belum Bisa Keluar!";
 
             if (!requireToolsToTransition)
@@ -638,69 +647,114 @@ namespace ProspectorJourney.Room
             var cc = xrOrigin.GetComponent<CharacterController>();
             if (cc != null) cc.enabled = false;
 
-            if (scene.name == "Room scene" || scene.name == "room gameplay scene")
+            Vector3 targetPos;
+            Quaternion targetRot;
+            bool handledScene = true;
+
+            if (scene.name == "Room scene" || scene.name == "room gameplay scene" || scene.name == "GoldBuyerRoom")
             {
-                var anchorEntrance = GameObject.Find("Anchor_Entrance");
-                Vector3 targetPos = anchorEntrance != null ? anchorEntrance.transform.position : new Vector3(0f, 0.01f, -2.0f);
+                string anchorName = !string.IsNullOrEmpty(DoorSceneTransition.PendingSpawnAnchorName)
+                    ? DoorSceneTransition.PendingSpawnAnchorName
+                    : "Anchor_Entrance";
+                var anchorEntrance = GameObject.Find(anchorName) ?? GameObject.Find("Anchor_Entrance");
+                targetPos = anchorEntrance != null ? anchorEntrance.transform.position : new Vector3(0f, 0.01f, -2.0f);
                 targetPos.y = 0.01f;
-                xrOrigin.transform.position = targetPos;
-                xrOrigin.transform.rotation = Quaternion.identity;
-                Debug.Log($"[VRSimulatorSceneBinder] Player positioned at Room cabin entrance: {targetPos} (Anchor_Entrance)");
+                targetRot = anchorEntrance != null ? anchorEntrance.transform.rotation : Quaternion.identity;
+                Debug.Log($"[VRSimulatorSceneBinder] Player positioned in '{scene.name}': {targetPos} yaw={targetRot.eulerAngles.y:F1} ({anchorName})");
             }
             else if (scene.name == "Village")
             {
-                var anchorEntrance = GameObject.Find("Anchor_Entrance");
-                Vector3 targetPos = anchorEntrance != null ? anchorEntrance.transform.position : new Vector3(8.40f, 0.08f, 15.24f);
-                Quaternion targetRot = anchorEntrance != null ? anchorEntrance.transform.rotation : Quaternion.Euler(0f, 270f, 0f);
-
-                xrOrigin.transform.position = targetPos;
-                xrOrigin.transform.rotation = targetRot;
-                Debug.Log($"[VRSimulatorSceneBinder] Player positioned at Village cabin entrance: {targetPos} (Anchor_Entrance)");
+                string anchorName = !string.IsNullOrEmpty(DoorSceneTransition.PendingSpawnAnchorName)
+                    ? DoorSceneTransition.PendingSpawnAnchorName
+                    : "Anchor_Entrance";
+                var anchorEntrance = GameObject.Find(anchorName) ?? GameObject.Find("Anchor_Entrance");
+                targetPos = anchorEntrance != null ? anchorEntrance.transform.position : new Vector3(8.40f, 0.08f, 15.24f);
+                targetRot = anchorEntrance != null ? anchorEntrance.transform.rotation : Quaternion.Euler(0f, 270f, 0f);
+                Debug.Log($"[VRSimulatorSceneBinder] Player positioned in Village: {targetPos} yaw={targetRot.eulerAngles.y:F1} ({anchorName})");
             }
             else if (scene.name == "Tutorial scene")
             {
                 var anchorEntrance = GameObject.Find("Anchor_Entrance");
-                Vector3 targetPos = anchorEntrance != null ? anchorEntrance.transform.position : new Vector3(22.8f, 1.25f, 2.3f);
-                Quaternion targetRot = anchorEntrance != null ? anchorEntrance.transform.rotation : Quaternion.Euler(0f, 145f, 0f);
-
-                xrOrigin.transform.position = targetPos;
-                xrOrigin.transform.rotation = targetRot;
-                Debug.Log($"[VRSimulatorSceneBinder] Player positioned at Tutorial cabin door porch: {targetPos}");
+                targetPos = anchorEntrance != null ? anchorEntrance.transform.position : new Vector3(22.8f, 1.25f, 2.3f);
+                targetRot = anchorEntrance != null ? anchorEntrance.transform.rotation : Quaternion.Euler(0f, 282f, 0f);
+                Debug.Log($"[VRSimulatorSceneBinder] Player positioned at Tutorial cabin door porch: {targetPos} yaw={targetRot.eulerAngles.y:F1}");
             }
             else if (scene.name == "Mainmenu scene" || scene.name == "MainMenu")
             {
-                xrOrigin.transform.position = Vector3.zero;
-                xrOrigin.transform.rotation = Quaternion.identity;
+                DoorSceneTransition.PendingSpawnAnchorName = null;
+                targetPos = Vector3.zero;
+                targetRot = Quaternion.identity;
+                Debug.Log($"[VRSimulatorSceneBinder] Player anchored at Main Menu spawn (0, 0, 0)");
+            }
+            else
+            {
+                handledScene = false;
+                targetPos = xrOrigin.transform.position;
+                targetRot = xrOrigin.transform.rotation;
+            }
+
+            if (handledScene)
+            {
+                ApplySpawnPoseAndResetGaze(xrOrigin, targetPos, targetRot);
+            }
+
+            if (cc != null) cc.enabled = true;
+
+            var bodyCol = xrOrigin.GetComponent<PlayerBodyCollision>();
+            if (bodyCol != null) bodyCol.SyncAfterSpawnReset();
+        }
+
+        private static void ApplySpawnPoseAndResetGaze(Unity.XR.CoreUtils.XROrigin xrOrigin, Vector3 targetPos, Quaternion targetRot)
+        {
+            bool isRealVR = PlayerBodyCollision.IsRealVRDeviceActive();
+            float desiredYaw = targetRot.eulerAngles.y;
+
+            if (!isRealVR)
+            {
+                // Desktop simulator: reset carried-over HMD yaw/pitch/offset from the previous scene
+                // (e.g. turning 180 deg to click the door) so the player always faces the anchor's forward direction.
+                ResetSimulatedInputDevices();
+                var sim = Object.FindAnyObjectByType<UnityEngine.XR.Interaction.Toolkit.Inputs.Simulation.XRInteractionSimulator>();
+                if (sim != null)
+                {
+                    ResetSimulatorTrackingStates(sim);
+                }
+
+                xrOrigin.transform.position = targetPos;
+                xrOrigin.transform.rotation = Quaternion.Euler(0f, desiredYaw, 0f);
+
                 if (xrOrigin.CameraFloorOffsetObject != null)
                 {
-                    if (PlayerBodyCollision.IsRealVRDeviceActive() || xrOrigin.RequestedTrackingOriginMode == Unity.XR.CoreUtils.XROrigin.TrackingOriginMode.Floor || xrOrigin.CurrentTrackingOriginMode == UnityEngine.XR.TrackingOriginModeFlags.Floor)
-                    {
-                        xrOrigin.CameraFloorOffsetObject.transform.localPosition = Vector3.zero;
-                    }
-                    else
-                    {
-                        xrOrigin.CameraFloorOffsetObject.transform.localPosition = new Vector3(0f, xrOrigin.CameraYOffset > 0 ? xrOrigin.CameraYOffset : 1.67f, 0f);
-                    }
+                    float eyeY = xrOrigin.CameraYOffset > 0f ? xrOrigin.CameraYOffset : 1.67f;
+                    xrOrigin.CameraFloorOffsetObject.transform.localPosition = new Vector3(0f, eyeY, 0f);
                     xrOrigin.CameraFloorOffsetObject.transform.localRotation = Quaternion.identity;
                 }
-                if (xrOrigin.Camera != null && !PlayerBodyCollision.IsRealVRDeviceActive())
+                if (xrOrigin.Camera != null)
                 {
                     xrOrigin.Camera.transform.localPosition = Vector3.zero;
                     xrOrigin.Camera.transform.localRotation = Quaternion.identity;
                 }
-                if (!PlayerBodyCollision.IsRealVRDeviceActive())
-                {
-                    ResetSimulatedInputDevices();
-                    var sim = Object.FindAnyObjectByType<UnityEngine.XR.Interaction.Toolkit.Inputs.Simulation.XRInteractionSimulator>();
-                    if (sim != null)
-                    {
-                        ResetSimulatorTrackingStates(sim);
-                    }
-                }
-                Debug.Log($"[VRSimulatorSceneBinder] Player anchored at Main Menu spawn (0, 0, 0)");
             }
+            else
+            {
+                // Real VR headset: preserve physical head tracking, but compensate current local HMD yaw & XZ offset
+                // so the player's actual gaze faces straight along the spawn anchor (away from the door).
+                if (xrOrigin.CameraFloorOffsetObject != null)
+                {
+                    xrOrigin.CameraFloorOffsetObject.transform.localRotation = Quaternion.identity;
+                }
 
-            if (cc != null) cc.enabled = true;
+                float headLocalYaw = xrOrigin.Camera != null ? xrOrigin.Camera.transform.localEulerAngles.y : 0f;
+                xrOrigin.transform.rotation = Quaternion.Euler(0f, desiredYaw - headLocalYaw, 0f);
+                xrOrigin.transform.position = targetPos;
+
+                if (xrOrigin.Camera != null)
+                {
+                    Vector3 headOffsetWorld = xrOrigin.Camera.transform.position - xrOrigin.transform.position;
+                    headOffsetWorld.y = 0f;
+                    xrOrigin.transform.position = targetPos - headOffsetWorld;
+                }
+            }
         }
 
         public static void RebindVRSimulator(Scene scene)
@@ -867,11 +921,17 @@ namespace ProspectorJourney.Room
                 ResetSimulatedInputDevices();
             }
 
+            // 9. Attach desktop mouse aiming & grab alignment corrector (no-op on real VR headsets)
+            SimulatorMouseAimFix.EnsureAttached(sim);
+
             Debug.Log($"[VRSimulatorSceneBinder] Simulator refreshed for '{scene.name}': Cam={mainCam != null}, LeftCtrl={leftCtrl != null}, RightCtrl={rightCtrl != null}, PhysicsScene={scene.GetPhysicsScene().IsValid()}");
         }
 
         public static void ResetSimulatedInputDevices()
         {
+            bool isMainMenu = IsMainMenuSceneActive();
+            Vector3 leftDefaultPos = isMainMenu ? new Vector3(-0.28f, -0.32f, 0.42f) : new Vector3(-0.1f, -0.05f, 0.3f);
+            Vector3 rightDefaultPos = isMainMenu ? new Vector3(0.28f, -0.32f, 0.42f) : new Vector3(0.1f, -0.05f, 0.3f);
             try
             {
                 foreach (var device in UnityEngine.InputSystem.InputSystem.devices)
@@ -887,7 +947,7 @@ namespace ProspectorJourney.Room
                         var st = new UnityEngine.XR.Interaction.Toolkit.Inputs.Simulation.XRSimulatedControllerState();
                         st.Reset();
                         bool isLeft = ctrl.name.IndexOf("Left", System.StringComparison.OrdinalIgnoreCase) >= 0;
-                        st.devicePosition = isLeft ? new Vector3(-0.1f, -0.05f, 0.3f) : new Vector3(0.1f, -0.05f, 0.3f);
+                        st.devicePosition = isLeft ? leftDefaultPos : rightDefaultPos;
                         UnityEngine.InputSystem.LowLevel.InputState.Change(ctrl, st);
                     }
                 }
@@ -896,6 +956,12 @@ namespace ProspectorJourney.Room
             {
                 Debug.LogWarning($"[VRSimulatorSceneBinder] ResetSimulatedInputDevices non-fatal warning: {ex.Message}");
             }
+        }
+
+        private static bool IsMainMenuSceneActive()
+        {
+            string activeName = SceneManager.GetActiveScene().name;
+            return activeName == "Mainmenu scene" || activeName == "MainMenu";
         }
 
         public static void ResetSimulatorTrackingStates(UnityEngine.XR.Interaction.Toolkit.Inputs.Simulation.XRInteractionSimulator sim)
@@ -936,8 +1002,9 @@ namespace ProspectorJourney.Room
                 }
 
                 // 3. Reset Controller States
-                Vector3 leftDefaultPos = new Vector3(-0.1f, -0.05f, 0.3f);
-                Vector3 rightDefaultPos = new Vector3(0.1f, -0.05f, 0.3f);
+                bool isMainMenu = IsMainMenuSceneActive();
+                Vector3 leftDefaultPos = isMainMenu ? new Vector3(-0.28f, -0.32f, 0.42f) : new Vector3(-0.1f, -0.05f, 0.3f);
+                Vector3 rightDefaultPos = isMainMenu ? new Vector3(0.28f, -0.32f, 0.42f) : new Vector3(0.1f, -0.05f, 0.3f);
 
                 var leftCtrlStateField = simType.GetField("m_LeftControllerState", BindingFlags.NonPublic | BindingFlags.Instance);
                 object leftCtrlStateObj = null;

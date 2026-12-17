@@ -163,14 +163,14 @@ MonoBehaviour:
   m_GameObject: {fileID: 206866777986389030}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 0ad34abafad169848a38072baa96cdb2, type: 3}
+  m_Script: {fileID: 11500000, guid: f85512048ac461549ac8f563ff4a8aaf, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Unity.XR.Interaction.Toolkit::UnityEngine.XR.Interaction.Toolkit.Interactables.XRGrabInteractable
   m_InteractionManager: {fileID: 0}
   m_Colliders:
   - {fileID: 8250516861660026033}
   m_InteractionLayers:
-    m_Bits: 1
+    m_Bits: 3
   m_DistanceCalculationMode: 1
   m_SelectMode: 1
   m_FocusMode: 1
@@ -285,6 +285,7 @@ MonoBehaviour:
   m_LimitAngularVelocity: 0
   m_MaxLinearVelocityDelta: 10
   m_MaxAngularVelocityDelta: 20
+  m_SocketAttachTransform: {fileID: 7401983268442618480}
 --- !u!114 &2524069318432324359
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -322,6 +323,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::ProspectorJourney.Room.XRRestingProp
   m_FreezeUntilGrabbed: 1
   m_DirectGrabOnly: 1
+  m_MaxDirectGrabDistance: 0.55
   m_AttachLocalPosition: {x: 0, y: 0, z: 0}
   m_AttachLocalEulerAngles: {x: 0, y: 0, z: 0}
   m_SecondaryBreakDistance: 0.85

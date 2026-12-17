@@ -37,6 +37,9 @@ namespace ProspectorJourney.Tutorial.Editor
         private const string NuggetSmallPath = "Assets/Prospector-journey/Room/Models/Gold_Nugget_Small.obj";
         private const string NuggetMediumPath = "Assets/Prospector-journey/Room/Models/Gold_Nugget_Medium.obj";
         private const string NuggetLargePath = "Assets/Prospector-journey/Room/Models/Gold_Nugget_Large.obj";
+        private const string CopperOreMeshPath = TutorialRoot + "/Models/Ore_Copper_Nugget.obj";
+        private const string NickelOreMeshPath = TutorialRoot + "/Models/Ore_Nickel_Nugget.obj";
+        private const string SilverOreMeshPath = TutorialRoot + "/Models/Ore_Silver_Nugget.obj";
 
         private const string AudioCourseFxFolder = "Assets/Assets-meet3/_Course Library/Audio/FX";
         private const string RiverFlowLoopPath = "Assets/Prospector-journey/Gameplay/Audio/SFX_River_Flow_Loop.wav";
@@ -80,6 +83,27 @@ namespace ProspectorJourney.Tutorial.Editor
                 smoothness: 0.78f,
                 emission: new Color(0.28f, 0.20f, 0.03f, 1f));
 
+            Material copperMat = CreateOrReplaceLitMaterial(
+                MaterialFolder + "/Mat_Ore_Copper.mat",
+                new Color(0.84f, 0.44f, 0.24f, 1f),
+                metallic: 0.88f,
+                smoothness: 0.72f,
+                emission: Color.black);
+
+            Material nickelMat = CreateOrReplaceLitMaterial(
+                MaterialFolder + "/Mat_Ore_Nickel.mat",
+                new Color(0.46f, 0.47f, 0.44f, 1f),
+                metallic: 0.78f,
+                smoothness: 0.54f,
+                emission: Color.black);
+
+            Material silverMat = CreateOrReplaceLitMaterial(
+                MaterialFolder + "/Mat_Ore_Silver.mat",
+                new Color(0.90f, 0.93f, 0.96f, 1f),
+                metallic: 0.94f,
+                smoothness: 0.88f,
+                emission: new Color(0.06f, 0.08f, 0.10f, 1f));
+
             Material swirlMat = CreateOrReplaceTransparentUnlitMaterial(
                 MaterialFolder + "/Mat_Diegetic_SwirlRing.mat",
                 new Color(0.45f, 0.90f, 1.0f, 0.45f));
@@ -88,7 +112,7 @@ namespace ProspectorJourney.Tutorial.Editor
                 MaterialFolder + "/Mat_Sand_Particle.mat",
                 particleTex);
 
-            GoldPanningConfig config = BuildOrUpdateConfig(goldXlMat);
+            GoldPanningConfig config = BuildOrUpdateConfig(goldXlMat, copperMat, nickelMat, silverMat);
 
             PhysicsMaterial lowFrictionMat = new PhysicsMaterial("PhysMat_ShovelLowFriction")
             {
@@ -219,11 +243,84 @@ namespace ProspectorJourney.Tutorial.Editor
             return tex;
         }
 
-        private static GoldPanningConfig BuildOrUpdateConfig(Material goldXlMat)
+        [MenuItem("ProspectorJourney/Tutorial/Sync Multi-Metal & Zonk Rarity Assets")]
+        public static void SyncMaterialRarityAssets()
+        {
+            EnsureFolders();
+
+            Material goldXlMat = AssetDatabase.LoadAssetAtPath<Material>(MaterialFolder + "/Mat_Gold_XL.mat");
+            if (goldXlMat == null)
+            {
+                goldXlMat = CreateOrReplaceLitMaterial(
+                    MaterialFolder + "/Mat_Gold_XL.mat",
+                    new Color(1.0f, 0.85f, 0.26f, 1f),
+                    metallic: 0.72f,
+                    smoothness: 0.78f,
+                    emission: new Color(0.28f, 0.20f, 0.03f, 1f));
+            }
+
+            Material copperMat = CreateOrReplaceLitMaterial(
+                MaterialFolder + "/Mat_Ore_Copper.mat",
+                new Color(0.84f, 0.44f, 0.24f, 1f),
+                metallic: 0.88f,
+                smoothness: 0.72f,
+                emission: Color.black);
+
+            Material nickelMat = CreateOrReplaceLitMaterial(
+                MaterialFolder + "/Mat_Ore_Nickel.mat",
+                new Color(0.46f, 0.47f, 0.44f, 1f),
+                metallic: 0.78f,
+                smoothness: 0.54f,
+                emission: Color.black);
+
+            Material silverMat = CreateOrReplaceLitMaterial(
+                MaterialFolder + "/Mat_Ore_Silver.mat",
+                new Color(0.90f, 0.93f, 0.96f, 1f),
+                metallic: 0.94f,
+                smoothness: 0.88f,
+                emission: new Color(0.06f, 0.08f, 0.10f, 1f));
+
+            BuildOrUpdateConfig(goldXlMat, copperMat, nickelMat, silverMat);
+
+            string panPrefabPath = PrefabFolder + "/Tutorial_GoldPan.prefab";
+            AudioClip emptyClip = AssetDatabase.LoadAssetAtPath<AudioClip>(AudioCourseFxFolder + "/SFX_UI_Game_Negative.ogg");
+            if (AssetDatabase.LoadAssetAtPath<GameObject>(panPrefabPath) != null && emptyClip != null)
+            {
+                GameObject contents = PrefabUtility.LoadPrefabContents(panPrefabPath);
+                try
+                {
+                    GoldPanController panCtrl = contents.GetComponent<GoldPanController>();
+                    if (panCtrl != null)
+                    {
+                        SerializedObject soPan = new SerializedObject(panCtrl);
+                        SerializedProperty prop = soPan.FindProperty("emptyRevealClip");
+                        if (prop != null && prop.objectReferenceValue != emptyClip)
+                        {
+                            prop.objectReferenceValue = emptyClip;
+                            soPan.ApplyModifiedPropertiesWithoutUndo();
+                            PrefabUtility.SaveAsPrefabAsset(contents, panPrefabPath);
+                        }
+                    }
+                }
+                finally
+                {
+                    PrefabUtility.UnloadPrefabContents(contents);
+                }
+            }
+
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+            Debug.Log("[TutorialGameplayBuilder] Synced Copper/Nickel/Silver/Gold/Zonk materials, GoldPanningConfig, and Tutorial_GoldPan prefab.");
+        }
+
+        private static GoldPanningConfig BuildOrUpdateConfig(Material goldXlMat, Material copperMat, Material nickelMat, Material silverMat)
         {
             UnityEngine.Mesh meshS = AssetDatabase.LoadAssetAtPath<UnityEngine.Mesh>(NuggetSmallPath);
             UnityEngine.Mesh meshM = AssetDatabase.LoadAssetAtPath<UnityEngine.Mesh>(NuggetMediumPath);
             UnityEngine.Mesh meshL = AssetDatabase.LoadAssetAtPath<UnityEngine.Mesh>(NuggetLargePath);
+            UnityEngine.Mesh copperMesh = AssetDatabase.LoadAssetAtPath<UnityEngine.Mesh>(CopperOreMeshPath) ?? meshS;
+            UnityEngine.Mesh nickelMesh = AssetDatabase.LoadAssetAtPath<UnityEngine.Mesh>(NickelOreMeshPath) ?? meshM;
+            UnityEngine.Mesh silverMesh = AssetDatabase.LoadAssetAtPath<UnityEngine.Mesh>(SilverOreMeshPath) ?? meshM;
             Material goldMat = AssetDatabase.LoadAssetAtPath<Material>(GoldMaterialPath);
 
             GoldPanningConfig cfg = AssetDatabase.LoadAssetAtPath<GoldPanningConfig>(ConfigAssetPath);
@@ -231,10 +328,65 @@ namespace ProspectorJourney.Tutorial.Editor
             if (isNew)
                 cfg = ScriptableObject.CreateInstance<GoldPanningConfig>();
 
+            cfg.materialDrops = new MaterialDropEntry[]
+            {
+                new MaterialDropEntry
+                {
+                    materialType = PanningMaterialType.Empty,
+                    displayName = "Kosong (Zonk)",
+                    weight = 30f,
+                    mesh = null,
+                    material = null,
+                    scaleMultiplier = 1.0f,
+                    sparkleColor = new Color(0.65f, 0.62f, 0.56f, 1f)
+                },
+                new MaterialDropEntry
+                {
+                    materialType = PanningMaterialType.Copper,
+                    displayName = "Bongkahan Tembaga (Copper)",
+                    weight = 28f,
+                    mesh = copperMesh,
+                    material = copperMat,
+                    scaleMultiplier = 1.0f,
+                    sparkleColor = new Color(0.90f, 0.50f, 0.26f, 1f)
+                },
+                new MaterialDropEntry
+                {
+                    materialType = PanningMaterialType.Nickel,
+                    displayName = "Bongkahan Nikel (Nickel)",
+                    weight = 20f,
+                    mesh = nickelMesh,
+                    material = nickelMat,
+                    scaleMultiplier = 1.0f,
+                    sparkleColor = new Color(0.75f, 0.76f, 0.72f, 1f)
+                },
+                new MaterialDropEntry
+                {
+                    materialType = PanningMaterialType.Silver,
+                    displayName = "Bongkahan Perak (Silver)",
+                    weight = 13f,
+                    mesh = silverMesh,
+                    material = silverMat,
+                    scaleMultiplier = 1.0f,
+                    sparkleColor = new Color(0.88f, 0.95f, 1.0f, 1f)
+                },
+                new MaterialDropEntry
+                {
+                    materialType = PanningMaterialType.Gold,
+                    displayName = "Bongkahan Emas (Gold)",
+                    weight = 9f,
+                    mesh = meshS,
+                    material = goldMat,
+                    scaleMultiplier = 1.0f,
+                    sparkleColor = new Color(1.0f, 0.85f, 0.25f, 1f)
+                }
+            };
+
             cfg.goldRarities = new GoldRarityTier[]
             {
                 new GoldRarityTier
                 {
+                    materialType = PanningMaterialType.Gold,
                     size = GoldRaritySize.S,
                     displayName = "Bongkahan Emas Kecil (S)",
                     weight = 55f,
@@ -245,6 +397,7 @@ namespace ProspectorJourney.Tutorial.Editor
                 },
                 new GoldRarityTier
                 {
+                    materialType = PanningMaterialType.Gold,
                     size = GoldRaritySize.M,
                     displayName = "Bongkahan Emas Sedang (M)",
                     weight = 27f,
@@ -255,6 +408,7 @@ namespace ProspectorJourney.Tutorial.Editor
                 },
                 new GoldRarityTier
                 {
+                    materialType = PanningMaterialType.Gold,
                     size = GoldRaritySize.L,
                     displayName = "Bongkahan Emas Besar (L)",
                     weight = 14f,
@@ -265,6 +419,7 @@ namespace ProspectorJourney.Tutorial.Editor
                 },
                 new GoldRarityTier
                 {
+                    materialType = PanningMaterialType.Gold,
                     size = GoldRaritySize.XL,
                     displayName = "Bongkahan Emas Raksasa (XL)",
                     weight = 4f,
@@ -321,11 +476,13 @@ namespace ProspectorJourney.Tutorial.Editor
                 Transform attach1 = CreateChild(root.transform, "attach1", new Vector3(0f, 0.05f, 0f), new Vector3(300f, 0f, 180f));
                 Transform attach2 = CreateChild(root.transform, "attach2", new Vector3(0f, 0.17f, 0f), new Vector3(300f, 0f, 180f));
 
-                XRGrabInteractable grab = root.AddComponent<XRGrabInteractable>();
+                ProspectorJourney.Room.XRToolInteractable grab = root.AddComponent<ProspectorJourney.Room.XRToolInteractable>();
+                grab.interactionLayers = (1 << 0) | (1 << 1); // Default | Tools
                 grab.selectMode = InteractableSelectMode.Multiple;
                 grab.movementType = XRBaseInteractable.MovementType.VelocityTracking;
                 grab.attachTransform = attach1;
                 grab.secondaryAttachTransform = attach2;
+                grab.socketAttachTransform = root.transform;
                 grab.throwOnDetach = true;
                 grab.colliders.Add(mainCol);
 
@@ -452,11 +609,13 @@ namespace ProspectorJourney.Tutorial.Editor
                 Transform attach1 = CreateChild(root.transform, "attach1", new Vector3(0.20f, 0.05f, 0f), Vector3.zero);
                 Transform attach2 = CreateChild(root.transform, "attach2", new Vector3(-0.20f, 0.05f, 0f), Vector3.zero);
 
-                XRGrabInteractable grab = root.AddComponent<XRGrabInteractable>();
+                ProspectorJourney.Room.XRToolInteractable grab = root.AddComponent<ProspectorJourney.Room.XRToolInteractable>();
+                grab.interactionLayers = (1 << 0) | (1 << 1); // Default | Tools
                 grab.selectMode = InteractableSelectMode.Multiple;
                 grab.movementType = XRBaseInteractable.MovementType.VelocityTracking;
                 grab.attachTransform = attach1;
                 grab.secondaryAttachTransform = attach2;
+                grab.socketAttachTransform = root.transform;
                 grab.throwOnDetach = true;
                 grab.colliders.Add(panCol);
 
@@ -544,6 +703,7 @@ namespace ProspectorJourney.Tutorial.Editor
                 AudioClip waterSplashClip = AssetDatabase.LoadAssetAtPath<AudioClip>(AudioCourseFxFolder + "/SFX_Liquid_Splash.ogg");
                 AudioClip spillAudioClip = AssetDatabase.LoadAssetAtPath<AudioClip>(AudioCourseFxFolder + "/SFX_Impact_Heavy_1.ogg");
                 AudioClip revealClip = AssetDatabase.LoadAssetAtPath<AudioClip>(AudioCourseFxFolder + "/SFX_Game_Success.ogg");
+                AudioClip emptyClip = AssetDatabase.LoadAssetAtPath<AudioClip>(AudioCourseFxFolder + "/SFX_UI_Game_Negative.ogg");
                 AudioClip collectClip = AssetDatabase.LoadAssetAtPath<AudioClip>(AudioCourseFxFolder + "/SFX_UI_Game_Positive.ogg");
 
                 GoldPanController panCtrl = root.AddComponent<GoldPanController>();
@@ -563,6 +723,7 @@ namespace ProspectorJourney.Tutorial.Editor
                 soPan.FindProperty("waterEnterClip").objectReferenceValue = waterSplashClip;
                 soPan.FindProperty("spillClip").objectReferenceValue = spillAudioClip != null ? spillAudioClip : waterSplashClip;
                 soPan.FindProperty("goldRevealClip").objectReferenceValue = revealClip;
+                soPan.FindProperty("emptyRevealClip").objectReferenceValue = emptyClip;
                 soPan.FindProperty("goldCollectClip").objectReferenceValue = collectClip;
                 soPan.ApplyModifiedPropertiesWithoutUndo();
 
@@ -764,7 +925,10 @@ namespace ProspectorJourney.Tutorial.Editor
             GameObject pondAudioGo = GameObject.Find("Pond_Audio");
             AudioClip riverFlowClip = AssetDatabase.LoadAssetAtPath<AudioClip>(RiverFlowLoopPath);
             AudioClip splashClip = AssetDatabase.LoadAssetAtPath<AudioClip>(AudioCourseFxFolder + "/SFX_Liquid_Splash.ogg");
-            AudioClip wadingLoopClip = AssetDatabase.LoadAssetAtPath<AudioClip>(AudioCourseFxFolder + "/SFX_Loop_Liquid_Pour.ogg");
+            string waterFootstepsDir = "Assets/Prospector-journey/Gameplay/Audio/WaterFootsteps";
+            AudioClip wadingLoopClip = AssetDatabase.LoadAssetAtPath<AudioClip>(waterFootstepsDir + "/SFX_Water_Wading_Swish_Loop.wav");
+            if (wadingLoopClip == null)
+                wadingLoopClip = AssetDatabase.LoadAssetAtPath<AudioClip>(AudioCourseFxFolder + "/SFX_Loop_Liquid_Pour.ogg");
 
             if (pondAudioGo != null)
             {
@@ -830,6 +994,7 @@ namespace ProspectorJourney.Tutorial.Editor
                 sSo.FindProperty("oneShotSource").objectReferenceValue = oneShotSrc;
                 sSo.FindProperty("wadingLoopSource").objectReferenceValue = loopSrc;
                 sSo.FindProperty("splashClip").objectReferenceValue = splashClip;
+                ProspectorJourney.Gameplay.Editor.VillageGameplayBuilder.AssignWaterFootstepClips(sSo, waterFootstepsDir);
                 sSo.ApplyModifiedPropertiesWithoutUndo();
             }
 

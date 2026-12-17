@@ -20,8 +20,12 @@ namespace ProspectorJourney.Gameplay
         [SerializeField] private AudioSource oneShotSource;
         [SerializeField] private AudioSource wadingLoopSource;
         [SerializeField] private AudioClip splashClip;
-        [SerializeField] private float stepDistanceInWater = 0.58f;
-        [SerializeField] private float minMoveSpeedForLoop = 0.18f;
+        [SerializeField] private AudioClip[] waterFootstepClips;
+        [SerializeField] private AudioClip[] waterEntryClips;
+        [SerializeField] private float stepDistanceInWater = 0.62f;
+        [SerializeField] private float stepCooldown = 0.28f;
+        [SerializeField] private float minMoveSpeedForLoop = 0.24f;
+        [SerializeField] private float maxWadingLoopVolume = 0.13f;
 
         private XROrigin m_Origin;
         private CharacterController m_Controller;
@@ -30,9 +34,14 @@ namespace ProspectorJourney.Gameplay
         private bool m_WasInWater;
         private float m_WaterStepAccum;
         private float m_SplashCooldown;
+        private int m_LastStepClipIndex = -1;
+        private int m_LastEntryClipIndex = -1;
 
         public bool IsPlayerInWater => m_WasInWater;
         public int WaterRespawnCount { get; private set; }
+        public int WaterFootstepClipCount => waterFootstepClips != null ? waterFootstepClips.Length : 0;
+        public int WaterEntryClipCount => waterEntryClips != null ? waterEntryClips.Length : 0;
+        public AudioClip WadingLoopClip => wadingLoopSource != null ? wadingLoopSource.clip : null;
 
         private void Awake()
         {
@@ -84,7 +93,7 @@ namespace ProspectorJourney.Gameplay
 
             if (inWater && !m_WasInWater)
             {
-                PlaySplash(0.48f, Random.Range(0.92f, 1.06f));
+                PlayWaterEntry(0.38f, Random.Range(0.95f, 1.05f));
                 m_WaterStepAccum = 0f;
             }
             else if (inWater && planarDist > 0.001f && planarDist < 1.5f)
@@ -93,7 +102,7 @@ namespace ProspectorJourney.Gameplay
                 if (m_WaterStepAccum >= stepDistanceInWater)
                 {
                     m_WaterStepAccum = 0f;
-                    PlaySplash(0.24f, Random.Range(0.78f, 0.96f));
+                    PlayWaterStep(Random.Range(0.32f, 0.42f), Random.Range(0.94f, 1.06f));
                 }
             }
             else if (!inWater)
@@ -105,33 +114,66 @@ namespace ProspectorJourney.Gameplay
             m_WasInWater = inWater;
         }
 
-        private void PlaySplash(float volume, float pitch)
+        public AudioClip PlayWaterStep(float volume = 0.36f, float pitch = 1f)
         {
-            if (oneShotSource == null || splashClip == null || m_SplashCooldown > 0f) return;
+            AudioClip clip = PickNextClip(waterFootstepClips, ref m_LastStepClipIndex) ?? splashClip;
+            return PlayOneShotClip(clip, volume, pitch);
+        }
+
+        public AudioClip PlayWaterEntry(float volume = 0.38f, float pitch = 1f)
+        {
+            AudioClip clip = PickNextClip(waterEntryClips, ref m_LastEntryClipIndex)
+                ?? PickNextClip(waterFootstepClips, ref m_LastStepClipIndex)
+                ?? splashClip;
+            return PlayOneShotClip(clip, volume, pitch);
+        }
+
+        private AudioClip PickNextClip(AudioClip[] pool, ref int lastIndex)
+        {
+            if (pool == null || pool.Length == 0) return null;
+            if (pool.Length == 1)
+            {
+                lastIndex = 0;
+                return pool[0];
+            }
+
+            int idx = Random.Range(0, pool.Length);
+            if (idx == lastIndex)
+                idx = (idx + 1 + Random.Range(0, pool.Length - 1)) % pool.Length;
+
+            lastIndex = idx;
+            return pool[idx];
+        }
+
+        private AudioClip PlayOneShotClip(AudioClip clip, float volume, float pitch)
+        {
+            if (oneShotSource == null || clip == null || m_SplashCooldown > 0f) return null;
             if (m_Origin != null)
-                oneShotSource.transform.position = m_Origin.transform.position + Vector3.up * 0.2f;
+                oneShotSource.transform.position = m_Origin.transform.position + Vector3.up * 0.15f;
             oneShotSource.pitch = pitch;
-            oneShotSource.PlayOneShot(splashClip, volume);
-            m_SplashCooldown = 0.22f;
+            oneShotSource.PlayOneShot(clip, volume);
+            m_SplashCooldown = stepCooldown;
+            return clip;
         }
 
         private void UpdateWadingLoop(bool movingInWater, float speed, Vector3 footPos, float dt)
         {
             if (wadingLoopSource == null || wadingLoopSource.clip == null) return;
 
-            wadingLoopSource.transform.position = footPos + Vector3.up * 0.25f;
+            wadingLoopSource.transform.position = footPos + Vector3.up * 0.18f;
             if (movingInWater)
             {
-                float norm = Mathf.Clamp01((speed - minMoveSpeedForLoop) / 1.4f);
+                float norm = Mathf.Clamp01((speed - minMoveSpeedForLoop) / 1.35f);
                 if (!wadingLoopSource.isPlaying)
                     wadingLoopSource.Play();
-                wadingLoopSource.volume = Mathf.Lerp(wadingLoopSource.volume, Mathf.Lerp(0.10f, 0.30f, norm), dt * 8f);
-                wadingLoopSource.pitch = Mathf.Lerp(0.82f, 1.08f, norm);
+                float targetVol = Mathf.Lerp(maxWadingLoopVolume * 0.35f, maxWadingLoopVolume, norm);
+                wadingLoopSource.volume = Mathf.Lerp(wadingLoopSource.volume, targetVol, dt * 6f);
+                wadingLoopSource.pitch = Mathf.Lerp(0.95f, 1.05f, norm);
             }
             else
             {
-                wadingLoopSource.volume = Mathf.Lerp(wadingLoopSource.volume, 0f, dt * 8f);
-                if (wadingLoopSource.isPlaying && wadingLoopSource.volume < 0.01f)
+                wadingLoopSource.volume = Mathf.Lerp(wadingLoopSource.volume, 0f, dt * 7f);
+                if (wadingLoopSource.isPlaying && wadingLoopSource.volume < 0.005f)
                     wadingLoopSource.Pause();
             }
         }
@@ -153,7 +195,8 @@ namespace ProspectorJourney.Gameplay
             m_WasInWater = false;
             m_WaterStepAccum = 0f;
             WaterRespawnCount++;
-            PlaySplash(0.55f, 0.85f);
+            m_SplashCooldown = 0f;
+            PlayWaterEntry(0.45f, 0.92f);
         }
     }
 }

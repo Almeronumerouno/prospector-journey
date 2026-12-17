@@ -5,6 +5,10 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.XR.Interaction.Toolkit;
+using UnityEngine.XR.Interaction.Toolkit.Feedback;
+using UnityEngine.XR.Interaction.Toolkit.Interactables;
+using UnityEngine.XR.Interaction.Toolkit.Interactors;
 using UnityEngine.XR.Interaction.Toolkit.Locomotion.Teleportation;
 using TMPro;
 using ProspectorJourney.Room;
@@ -27,7 +31,11 @@ namespace ProspectorJourney.Gameplay.Editor
         private const string ShovelPrefabPath = "Assets/Prospector-journey/Tutorial/Prefabs/Tutorial_Shovel.prefab";
         private const string PanPrefabPath = "Assets/Prospector-journey/Tutorial/Prefabs/Tutorial_GoldPan.prefab";
         private const string SplashClipPath = "Assets/Assets-meet3/_Course Library/Audio/FX/SFX_Liquid_Splash.ogg";
-        private const string WadingLoopClipPath = "Assets/Assets-meet3/_Course Library/Audio/FX/SFX_Loop_Liquid_Pour.ogg";
+        private const string WaterFootstepsFolder = AudioDir + "/WaterFootsteps";
+        private const string WadingLoopClipPath = WaterFootstepsFolder + "/SFX_Water_Wading_Swish_Loop.wav";
+        private const string SocketHoverClipPath = "Assets/Assets-meet3/_Course Library/Audio/FX/SFX_UI_Click_1.ogg";
+        private const string SocketSelectClipPath = "Assets/Assets-meet3/_Course Library/Audio/FX/SFX_Impact_Metal.ogg";
+        private const string SocketExitClipPath = "Assets/Assets-meet3/_Course Library/Audio/FX/SFX_UI_Click_2.ogg";
 
         private const string StationRootName = "[Village_River_Panning_Station]";
 
@@ -135,7 +143,7 @@ namespace ProspectorJourney.Gameplay.Editor
 
             GameObject emitterGo = new GameObject("River_Spatial_Audio");
             emitterGo.transform.SetParent(river.transform, false);
-            emitterGo.transform.position = new Vector3(-6.8f, -3.50f, -18.0f);
+            emitterGo.transform.position = new Vector3(-5.20f, -3.50f, 18.50f);
             Undo.RegisterCreatedObjectUndo(emitterGo, "Create River Spatial Audio");
 
             AudioSource audio = emitterGo.AddComponent<AudioSource>();
@@ -178,133 +186,108 @@ namespace ProspectorJourney.Gameplay.Editor
             GameObject root = new GameObject(StationRootName);
             Undo.RegisterCreatedObjectUndo(root, "Create Village River Panning Station");
 
-            // 1. Upper entry ramp from meadow road (X=+0.9, Y=-0.02, Z=-7.2) to cliff rim landing (X=-3.0, Y=+0.96, Z=-7.2)
-            // Top Y=+0.96 clears Cliffs.010 (+0.74m) cleanly with zero grass/rock poke-through at the joint.
-            Vector3 entryStart = new Vector3(0.9f, -0.02f, -7.2f);
-            Vector3 entryTop = new Vector3(-3.0f, 0.96f, -7.2f);
-            CreateRampSegment(root.transform, "Upper_Entry_Ramp", entryStart, entryTop, 2.0f, 0.22f, woodMat, teleportable: true);
+            // Use the Village's native stone staircase (Cube.001), cobblestone quay (path.019 / Cube),
+            // lantern (lantern.027), benches (bench.011 / bench.010), and crates (crate.024-027) directly.
+            // Only add minimal functional panning elements integrated cleanly into this existing riverside quay.
 
-            // 2. Upper cliff-edge landing deck spanning X=-7.5..-2.8, Z=-8.3..-6.1 at top Y=+0.96
+            // 1. Seamless two-way timber water-access bridge/ramp crossing OVER the 19cm stone curb (Cube.004 spans X=-4.35..-3.60, Y=-3.011)
+            //    a) Inland approach slopes smoothly up from cobblestones (X=-2.70, Y=-3.22) to curb crest (X=-3.55, Y=-2.98, ~15.8 deg)
+            //    b) Flat crest deck caps Cube.004 cleanly (X=-3.55..-4.40, top Y=-2.98) so zero stone lip blocks CharacterController (stepOffset=0.08)
+            //    c) River descent slopes gently from outer crest (X=-4.40, Y=-2.98) into knee-deep riverbed (X=-7.05, Y=-4.05, ~22.0 deg)
+            const float apronZ = 20.50f;
+            const float apronWidth = 1.75f;
+            Vector3 inlandStart = new Vector3(-2.70f, -3.22f, apronZ);
+            Vector3 crestEast = new Vector3(-3.55f, -2.98f, apronZ);
+            Vector3 crestWest = new Vector3(-4.40f, -2.98f, apronZ);
+            Vector3 riverBottom = new Vector3(-7.05f, -4.05f, apronZ);
+
+            CreateRampSegment(root.transform, "Village_Apron_Inland", inlandStart, crestEast, apronWidth, 0.24f, woodMat, teleportable: true, minWalkableY: -4.25f);
             CreateWalkableBox(
                 root.transform,
-                "Upper_Cliff_Landing",
-                new Vector3(-5.15f, 0.85f, -7.2f),
-                new Vector3(4.7f, 0.22f, 2.2f),
+                "Village_Apron_Crest",
+                new Vector3(-3.975f, -3.12f, apronZ),
+                new Vector3(0.90f, 0.28f, apronWidth),
                 woodMat,
                 teleportable: true,
-                scoopable: false);
+                scoopable: false,
+                minWalkableY: -4.25f);
+            CreateRampSegment(root.transform, "Village_Panning_Apron", crestWest, riverBottom, apronWidth, 0.34f, woodMat, teleportable: true, minWalkableY: -4.25f);
 
-            // Solid guardrails on Upper_Cliff_Landing open edges (North, West, South-East) so player cannot walk off cliff
-            CreateGuardrailSegment(root.transform, "Upper_Rail_North", new Vector3(-2.85f, 0.96f, -6.16f), new Vector3(-7.44f, 0.96f, -6.16f), 0.95f, darkWoodMat);
-            CreateGuardrailSegment(root.transform, "Upper_Rail_West", new Vector3(-7.44f, 0.96f, -6.16f), new Vector3(-7.44f, 0.96f, -8.24f), 0.95f, darkWoodMat);
-            CreateGuardrailSegment(root.transform, "Upper_Rail_SouthEast", new Vector3(-2.85f, 0.96f, -8.24f), new Vector3(-5.52f, 0.96f, -8.24f), 0.95f, darkWoodMat);
-
-            // 3. Main canyon stair-ramp descending South in clear open canyon X=-6.5 from Z=-8.3 (Y=0.96) to Z=-16.4 (Y=-3.22)
-            // Drop = 4.18m over 8.1m run => ~27.3 deg slope (passes FlatGroundTeleportFilter 36 deg limit cleanly).
-            Vector3 rampTop = new Vector3(-6.5f, 0.96f, -8.3f);
-            Vector3 rampBottom = new Vector3(-6.5f, -3.22f, -16.4f);
-            CreateRampSegment(root.transform, "River_Access_Ramp", rampTop, rampBottom, 2.0f, 0.20f, woodMat, teleportable: true);
-
-            // Solid guardrails along both sides of River_Access_Ramp
-            CreateGuardrailSegment(root.transform, "Ramp_Rail_West", rampTop + new Vector3(-0.94f, 0f, 0f), rampBottom + new Vector3(-0.94f, 0f, 0f), 0.95f, darkWoodMat);
-            CreateGuardrailSegment(root.transform, "Ramp_Rail_East", rampTop + new Vector3(0.94f, 0f, 0f), rampBottom + new Vector3(0.94f, 0f, 0f), 0.95f, darkWoodMat);
-
-            // Decorative steps along ramp (non-collider so VR capsule and teleport ray hit smooth ramp surface)
-            int stepCount = 14;
-            for (int i = 1; i < stepCount; i++)
+            // Subtle non-collider timber cleats along the river ramp for traction visuals
+            for (int c = 1; c <= 4; c++)
             {
-                float t = i / (float)stepCount;
-                Vector3 p = Vector3.Lerp(rampTop, rampBottom, t);
-                p.y -= 0.01f;
-                CreateDecorativeBox(root.transform, $"Ramp_Cleat_{i:D2}", p, new Vector3(1.80f, 0.05f, 0.14f), darkWoodMat);
+                Vector3 cp = Vector3.Lerp(crestWest, riverBottom, c / 5f);
+                cp.y -= 0.005f;
+                CreateOrientedDecorativeBox(
+                    root.transform,
+                    $"Apron_Cleat_{c:D2}",
+                    cp,
+                    Quaternion.Euler(0f, 90f, 0f),
+                    new Vector3(apronWidth - 0.10f, 0.035f, 0.10f),
+                    darkWoodMat);
             }
 
-            // Support pilings tucked cleanly beneath upper landing and ramp underside
-            CreateDecorativeBox(root.transform, "Piling_Upper_NW", new Vector3(-7.38f, -1.75f, -8.2f), new Vector3(0.18f, 5.0f, 0.18f), darkWoodMat);
-            CreateDecorativeBox(root.transform, "Piling_Mid_W", new Vector3(-7.38f, -3.28f, -12.4f), new Vector3(0.18f, 3.8f, 0.18f), darkWoodMat);
-            CreateDecorativeBox(root.transform, "Piling_Mid_E", new Vector3(-5.62f, -3.28f, -12.4f), new Vector3(0.18f, 3.8f, 0.18f), darkWoodMat);
-
-            // 4. Lower Riverside Panning Dock in clear canyon basin (X=-7.7..-5.3, Z=-18.8..-16.4, top Y=-3.22m, solid pier to -4.22m)
-            CreateWalkableBox(
-                root.transform,
-                "Village_Panning_Dock",
-                new Vector3(-6.5f, -3.72f, -17.6f),
-                new Vector3(2.4f, 1.00f, 2.4f),
-                woodMat,
-                teleportable: true,
-                scoopable: false);
-
-            // West & South-East dock rails (West edge faces Cliffs.056; South-East rail frames crate corner without clipping East rock)
-            CreateGuardrailSegment(root.transform, "Dock_Rail_West", new Vector3(-7.62f, -3.22f, -16.48f), new Vector3(-7.62f, -3.22f, -18.72f), 0.90f, darkWoodMat);
-            CreateGuardrailSegment(root.transform, "Dock_Rail_SouthEast", new Vector3(-5.42f, -3.22f, -18.72f), new Vector3(-6.22f, -3.22f, -18.72f), 0.90f, darkWoodMat);
-
-            // 4b. Wide South River-Entry Apron sloping directly into open South river cove (Z=-18.74 -> -20.24, Y=-3.22 -> -4.02, ~28.1 deg)
-            // Lets player walk or teleport right into knee-deep water (47cm deep) so panning height is comfortable in VR and XR Simulator.
-            Vector3 apronStart = new Vector3(-6.95f, -3.22f, -18.74f);
-            Vector3 apronEnd = new Vector3(-6.95f, -4.02f, -20.24f);
-            CreateRampSegment(root.transform, "Village_Panning_Apron", apronStart, apronEnd, 1.44f, 0.50f, woodMat, teleportable: true, minWalkableY: -4.25f);
-            for (int c = 1; c <= 3; c++)
-            {
-                Vector3 cp = Vector3.Lerp(apronStart, apronEnd, c / 4f);
-                cp.y -= 0.01f;
-                CreateDecorativeBox(root.transform, $"Apron_Cleat_{c:D2}", cp, new Vector3(1.34f, 0.04f, 0.11f), darkWoodMat);
-            }
-
-            // 4c. Solid Knee-Deep Scoopable Sandy Riverbed across open South river cove (top Y=-4.02m, 47cm below WaterBlock_River Y=-3.55m)
+            // 2. Continuous Solid Scoopable Sandy Riverbed spanning the ENTIRE river upstream-to-downstream
+            //    Matches WaterBlock_River X=[-20.70..+11.80] and covers Z=[-115..+45] at top Y=-4.02m (47cm knee-deep underwater).
             CreateWalkableBox(
                 root.transform,
                 "Village_River_Bed",
-                new Vector3(-7.55f, -4.27f, -20.75f),
-                new Vector3(4.20f, 0.50f, 5.40f),
+                new Vector3(-4.45f, -4.52f, -35.00f),
+                new Vector3(32.50f, 1.00f, 160.00f),
                 sandMat,
                 teleportable: true,
                 scoopable: true,
                 minWalkableY: -4.25f);
 
-            // Invisible deep-water cove boundary colliders framing the wading pool so player never walks out into the canyon void
-            CreateInvisibleBoundary(root.transform, "River_Boundary_South", new Vector3(-7.55f, -3.10f, -23.15f), new Vector3(4.40f, 2.40f, 0.30f));
-            CreateInvisibleBoundary(root.transform, "River_Boundary_West", new Vector3(-9.35f, -3.10f, -20.45f), new Vector3(0.30f, 2.40f, 5.60f));
-            CreateInvisibleBoundary(root.transform, "River_Boundary_NorthWest", new Vector3(-8.55f, -3.10f, -17.95f), new Vector3(1.90f, 2.40f, 0.30f));
-            CreateInvisibleBoundary(root.transform, "River_Boundary_East", new Vector3(-5.85f, -3.10f, -21.00f), new Vector3(0.30f, 2.40f, 4.60f));
+            // Invisible map-end safety walls only at the far upstream/downstream canyon limits (natural cliffs bound East/West)
+            CreateInvisibleBoundary(root.transform, "River_Boundary_Upstream", new Vector3(-6.0f, -2.50f, 37.50f), new Vector3(24.0f, 4.0f, 0.50f));
+            CreateInvisibleBoundary(root.transform, "River_Boundary_Downstream", new Vector3(-4.0f, -2.50f, -110.00f), new Vector3(28.0f, 4.0f, 0.50f));
 
-            CreateDecorativeBox(root.transform, "Dock_Piling_SW", new Vector3(-7.58f, -3.9f, -18.68f), new Vector3(0.20f, 1.6f, 0.20f), darkWoodMat);
-            CreateDecorativeBox(root.transform, "Dock_Piling_SE", new Vector3(-5.42f, -3.9f, -18.68f), new Vector3(0.20f, 1.6f, 0.20f), darkWoodMat);
-            CreateDecorativeBox(root.transform, "Dock_Piling_NW", new Vector3(-7.58f, -3.9f, -16.52f), new Vector3(0.20f, 1.6f, 0.20f), darkWoodMat);
-
-            // 5. Dry Scoopable Paydirt Gravel Sandbar visible directly East of dock (top Y=-3.14m, slightly raised beside dock)
+            // 3. Dry Scoopable Paydirt Gravel Pile nestled naturally beside bench.011 & stacked crate.024 on the cobblestone quay
             GameObject sandbar = CreateWalkableBox(
                 root.transform,
                 "Village_River_Paydirt",
-                new Vector3(-4.65f, -3.50f, -16.60f),
-                new Vector3(1.50f, 0.72f, 2.00f),
+                new Vector3(-2.40f, -3.32f, 14.35f),
+                new Vector3(1.55f, 0.34f, 1.80f),
                 sandMat,
                 teleportable: true,
                 scoopable: true);
-            CreateDecorativeBox(root.transform, "Paydirt_Trim_Log", new Vector3(-5.34f, -3.18f, -16.75f), new Vector3(0.10f, 0.08f, 1.15f), darkWoodMat);
+            CreateDecorativeBox(root.transform, "Paydirt_Trim_Log", new Vector3(-3.16f, -3.17f, 14.35f), new Vector3(0.09f, 0.09f, 1.82f), darkWoodMat);
             sandbar.name = "Village_River_Paydirt";
 
-            // 6. Wooden Crate + Starter Tools (Shovel + Gold Pan) + Recovery Anchors on South-East dock corner
-            Vector3 cratePos = new Vector3(-5.85f, -2.97f, -18.30f);
-            CreateDecorativeBoxWithCollider(root.transform, "Dock_Tool_Crate", cratePos, new Vector3(0.72f, 0.50f, 0.72f), darkWoodMat);
-
+            // 4. Starter Tools (Gold Pan + Shovel) + Recovery Anchors + Q4 Tools-layer Sockets on existing bench.011
             GameObject panAnchor = new GameObject("Village_Pan_RecoveryAnchor");
             panAnchor.transform.SetParent(root.transform, false);
-            panAnchor.transform.position = new Vector3(-5.85f, -2.69f, -18.30f);
-            panAnchor.transform.rotation = Quaternion.Euler(0f, 220f, 0f);
+            panAnchor.transform.position = new Vector3(-1.42f, -2.78f, 16.95f);
+            panAnchor.transform.rotation = Quaternion.Euler(0f, 200f, 0f);
 
             GameObject shovelAnchor = new GameObject("Village_Shovel_RecoveryAnchor");
             shovelAnchor.transform.SetParent(root.transform, false);
-            shovelAnchor.transform.position = new Vector3(-6.45f, -2.41f, -18.30f);
-            shovelAnchor.transform.rotation = Quaternion.Euler(162f, 180f, 0f);
+            shovelAnchor.transform.position = new Vector3(-1.82f, -2.39f, 15.52f);
+            shovelAnchor.transform.rotation = Quaternion.Euler(162f, 110f, 0f);
 
-            InstantiateStationTool(root.transform, "Village_GoldPan", PanPrefabPath, panAnchor.transform, Vector3.one * 0.82f);
-            InstantiateStationTool(root.transform, "Village_Shovel", ShovelPrefabPath, shovelAnchor.transform, Vector3.one * 3.0f);
+            GameObject panGo = InstantiateStationTool(root.transform, "Village_GoldPan", PanPrefabPath, panAnchor.transform, Vector3.one * 0.82f);
+            GameObject shovelGo = InstantiateStationTool(root.transform, "Village_Shovel", ShovelPrefabPath, shovelAnchor.transform, Vector3.one * 3.0f);
 
-            // 7. Dock lantern (NW corner illuminating ramp arrival, dock, paydirt & South apron without blocking walkway) & Trailhead signpost
-            CreateDockLantern(root.transform, new Vector3(-7.48f, -3.22f, -16.65f), darkWoodMat, lanternGlowMat);
-            CreateTrailheadSignpost(root.transform, new Vector3(1.15f, 0.0f, -5.65f), darkWoodMat, woodMat);
+            CreateDockToolSocket(
+                root.transform,
+                "Dock_Pan_Socket",
+                new Vector3(-1.42f, -2.74f, 16.95f),
+                0.24f,
+                panAnchor.transform,
+                panGo != null ? panGo.GetComponent<XRBaseInteractable>() : null);
+            CreateDockToolSocket(
+                root.transform,
+                "Dock_Shovel_Socket",
+                new Vector3(-1.82f, -2.78f, 15.52f),
+                0.24f,
+                shovelAnchor.transform,
+                shovelGo != null ? shovelGo.GetComponent<XRBaseInteractable>() : null);
 
-            // 8. Wire Wading Water Audio & Fall-Safety Respawn on Station Root
+            // 5. Trailhead signpost positioned cleanly beside the top of the existing stone stairs (Cube.001)
+            CreateTrailheadSignpost(root.transform, new Vector3(5.42f, 0.0f, 23.20f), darkWoodMat, woodMat);
+
+            // 6. Wire Wading Water Audio & Fall-Safety Respawn on Station Root
             WireWadingAndSafety(root);
         }
 
@@ -471,7 +454,7 @@ namespace ProspectorJourney.Gameplay.Editor
         {
             GameObject safeAnchor = new GameObject("Village_Player_SafeAnchor");
             safeAnchor.transform.SetParent(stationRoot.transform, false);
-            safeAnchor.transform.position = new Vector3(-6.50f, -3.22f, -17.45f);
+            safeAnchor.transform.position = new Vector3(-2.30f, -3.20f, 19.20f);
 
             GameObject oneShotGo = new GameObject("Wading_OneShot_Audio");
             oneShotGo.transform.SetParent(stationRoot.transform, false);
@@ -501,7 +484,51 @@ namespace ProspectorJourney.Gameplay.Editor
             so.FindProperty("oneShotSource").objectReferenceValue = oneShotSrc;
             so.FindProperty("wadingLoopSource").objectReferenceValue = loopSrc;
             so.FindProperty("splashClip").objectReferenceValue = AssetDatabase.LoadAssetAtPath<AudioClip>(SplashClipPath);
+            AssignWaterFootstepClips(so, WaterFootstepsFolder);
             so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        public static void AssignWaterFootstepClips(SerializedObject safetySo, string folderPath)
+        {
+            string[] stepNames = new string[]
+            {
+                "Footstep_Water_Shallow_01.wav", "Footstep_Water_Shallow_02.wav", "Footstep_Water_Shallow_03.wav",
+                "Footstep_Water_Shallow_04.wav", "Footstep_Water_Shallow_05.wav", "Footstep_Water_Shallow_06.wav",
+                "Footstep_Water_Wade_01.wav", "Footstep_Water_Wade_02.wav", "Footstep_Water_Wade_03.wav",
+                "Footstep_Water_Wade_04.wav", "Footstep_Water_Wade_05.wav"
+            };
+            string[] entryNames = new string[]
+            {
+                "Footstep_Water_Entry_01.wav", "Footstep_Water_Entry_02.wav", "Footstep_Water_Entry_03.wav"
+            };
+
+            SerializedProperty stepsProp = safetySo.FindProperty("waterFootstepClips");
+            if (stepsProp != null)
+            {
+                var loadedSteps = new System.Collections.Generic.List<AudioClip>();
+                foreach (string name in stepNames)
+                {
+                    var clip = AssetDatabase.LoadAssetAtPath<AudioClip>(folderPath + "/" + name);
+                    if (clip != null) loadedSteps.Add(clip);
+                }
+                stepsProp.arraySize = loadedSteps.Count;
+                for (int i = 0; i < loadedSteps.Count; i++)
+                    stepsProp.GetArrayElementAtIndex(i).objectReferenceValue = loadedSteps[i];
+            }
+
+            SerializedProperty entryProp = safetySo.FindProperty("waterEntryClips");
+            if (entryProp != null)
+            {
+                var loadedEntries = new System.Collections.Generic.List<AudioClip>();
+                foreach (string name in entryNames)
+                {
+                    var clip = AssetDatabase.LoadAssetAtPath<AudioClip>(folderPath + "/" + name);
+                    if (clip != null) loadedEntries.Add(clip);
+                }
+                entryProp.arraySize = loadedEntries.Count;
+                for (int i = 0; i < loadedEntries.Count; i++)
+                    entryProp.GetArrayElementAtIndex(i).objectReferenceValue = loadedEntries[i];
+            }
         }
 
         private static void CreateDecorativeBox(Transform parent, string name, Vector3 pos, Vector3 size, Material mat)
@@ -529,13 +556,13 @@ namespace ProspectorJourney.Gameplay.Editor
                 mr.sharedMaterial = mat;
         }
 
-        private static void InstantiateStationTool(Transform parent, string instanceName, string prefabPath, Transform anchor, Vector3 scale)
+        private static GameObject InstantiateStationTool(Transform parent, string instanceName, string prefabPath, Transform anchor, Vector3 scale)
         {
             GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath);
             if (prefab == null)
             {
                 Debug.LogWarning("[VillageGameplayBuilder] Missing tool prefab: " + prefabPath);
-                return;
+                return null;
             }
 
             GameObject go = (GameObject)PrefabUtility.InstantiatePrefab(prefab, parent);
@@ -552,6 +579,59 @@ namespace ProspectorJourney.Gameplay.Editor
                 so.FindProperty("resetStateOnRespawn").boolValue = true;
                 so.ApplyModifiedPropertiesWithoutUndo();
             }
+
+            return go;
+        }
+
+        private static void CreateDockToolSocket(
+            Transform parent,
+            string socketName,
+            Vector3 triggerCenter,
+            float triggerRadius,
+            Transform targetAttachPose,
+            XRBaseInteractable startingTool)
+        {
+            GameObject socketGo = new GameObject(socketName);
+            socketGo.transform.SetParent(parent, false);
+            socketGo.transform.position = triggerCenter;
+
+            SphereCollider col = socketGo.AddComponent<SphereCollider>();
+            col.isTrigger = true;
+            col.radius = triggerRadius;
+
+            GameObject attachGo = new GameObject("AttachTransform");
+            attachGo.transform.SetParent(socketGo.transform, false);
+            attachGo.transform.SetPositionAndRotation(targetAttachPose.position, targetAttachPose.rotation);
+
+            XRSocketInteractor socket = socketGo.AddComponent<XRSocketInteractor>();
+            socket.interactionLayers = 1 << 1; // Tools layer mask
+            socket.attachTransform = attachGo.transform;
+            socket.showInteractableHoverMeshes = true;
+            socket.recycleDelayTime = 1.0f;
+            socket.startingSelectedInteractable = startingTool;
+
+            AudioSource audio = socketGo.AddComponent<AudioSource>();
+            audio.playOnAwake = false;
+            audio.loop = false;
+            audio.volume = 0.75f;
+            audio.spatialBlend = 1.0f;
+            audio.rolloffMode = AudioRolloffMode.Linear;
+            audio.minDistance = 0.5f;
+            audio.maxDistance = 8.0f;
+            audio.dopplerLevel = 0f;
+
+            SimpleAudioFeedback feedback = socketGo.AddComponent<SimpleAudioFeedback>();
+            SerializedObject soFb = new SerializedObject(feedback);
+            soFb.FindProperty("m_InteractorSourceObject").objectReferenceValue = socket;
+            soFb.FindProperty("m_AudioSource").objectReferenceValue = audio;
+            soFb.FindProperty("m_PlayHoverEntered").boolValue = true;
+            soFb.FindProperty("m_HoverEnteredClip").objectReferenceValue = AssetDatabase.LoadAssetAtPath<AudioClip>(SocketHoverClipPath);
+            soFb.FindProperty("m_PlaySelectEntered").boolValue = true;
+            soFb.FindProperty("m_SelectEnteredClip").objectReferenceValue = AssetDatabase.LoadAssetAtPath<AudioClip>(SocketSelectClipPath);
+            soFb.FindProperty("m_PlaySelectExited").boolValue = true;
+            soFb.FindProperty("m_SelectExitedClip").objectReferenceValue = AssetDatabase.LoadAssetAtPath<AudioClip>(SocketExitClipPath);
+            soFb.FindProperty("m_AllowHoverAudioWhileSelecting").boolValue = false;
+            soFb.ApplyModifiedPropertiesWithoutUndo();
         }
 
         private static void CreateDockLantern(Transform parent, Vector3 basePos, Material timberMat, Material glowMat)
@@ -572,19 +652,23 @@ namespace ProspectorJourney.Gameplay.Editor
 
         private static void CreateTrailheadSignpost(Transform parent, Vector3 basePos, Material darkMat, Material woodMat)
         {
+            GameObject signRoot = new GameObject("RiverSign_Root");
+            signRoot.transform.SetParent(parent, false);
+            signRoot.transform.SetPositionAndRotation(basePos, Quaternion.Euler(0f, 125f, 0f));
+
             // Post ends below the sign board so it never intersects the text face.
-            CreateDecorativeBox(parent, "RiverSign_Post", basePos + new Vector3(0f, 0.56f, 0f), new Vector3(0.12f, 1.12f, 0.12f), darkMat);
-            CreateDecorativeBox(parent, "RiverSign_Board", basePos + new Vector3(0f, 1.28f, 0f), new Vector3(1.02f, 0.38f, 0.07f), woodMat);
+            CreateLocalDecorativeBox(signRoot.transform, "RiverSign_Post", new Vector3(0f, 0.56f, 0f), new Vector3(0.12f, 1.12f, 0.12f), darkMat);
+            CreateLocalDecorativeBox(signRoot.transform, "RiverSign_Board", new Vector3(0f, 1.28f, 0f), new Vector3(1.06f, 0.38f, 0.07f), woodMat);
 
             GameObject canvasGo = new GameObject("RiverSign_Canvas");
-            canvasGo.transform.SetParent(parent, false);
-            canvasGo.transform.position = basePos + new Vector3(0f, 1.28f, 0.042f);
-            canvasGo.transform.rotation = Quaternion.Euler(0f, 180f, 0f);
+            canvasGo.transform.SetParent(signRoot.transform, false);
+            canvasGo.transform.localPosition = new Vector3(0f, 1.28f, 0.042f);
+            canvasGo.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
 
             Canvas c = canvasGo.AddComponent<Canvas>();
             c.renderMode = RenderMode.WorldSpace;
             RectTransform rt = canvasGo.GetComponent<RectTransform>();
-            rt.sizeDelta = new Vector2(960f, 340f);
+            rt.sizeDelta = new Vector2(1000f, 340f);
             rt.localScale = Vector3.one * 0.001f;
 
             GameObject txtGo = new GameObject("Label");
@@ -594,11 +678,25 @@ namespace ProspectorJourney.Gameplay.Editor
             trt.anchorMax = Vector2.one;
             trt.sizeDelta = Vector2.zero;
             TextMeshProUGUI tmp = txtGo.AddComponent<TextMeshProUGUI>();
-            tmp.text = "RIVER PANNING\nDOCK ->";
-            tmp.fontSize = 86f;
+            tmp.text = "<- RIVER PANNING\nDOWN STAIRS";
+            tmp.fontSize = 82f;
             tmp.fontStyle = FontStyles.Bold;
             tmp.alignment = TextAlignmentOptions.Center;
             tmp.color = new Color(0.98f, 0.94f, 0.80f, 1f);
+        }
+
+        private static void CreateLocalDecorativeBox(Transform parent, string name, Vector3 localPos, Vector3 size, Material mat)
+        {
+            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            go.name = name;
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = localPos;
+            go.transform.localRotation = Quaternion.identity;
+            go.transform.localScale = size;
+            UnityEngine.Object.DestroyImmediate(go.GetComponent<Collider>());
+            var mr = go.GetComponent<MeshRenderer>();
+            if (mr != null && mat != null)
+                mr.sharedMaterial = mat;
         }
 
         private static void WireInventoryStarterTools()

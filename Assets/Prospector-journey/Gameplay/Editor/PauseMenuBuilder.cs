@@ -14,6 +14,7 @@ namespace ProspectorJourney.UI.Editor
         private const string TutorialScenePath = "Assets/Prospector-journey/Tutorial/Tutorial scene.unity";
         private const string VillageScenePath = "Assets/Prospector-journey/Gameplay/Village.unity";
         private const string RoomGameplayScenePath = "Assets/Prospector-journey/Gameplay/room gameplay scene.unity";
+        private const string GoldBuyerRoomScenePath = "Assets/Prospector-journey/Gameplay/GoldBuyerRoom.unity";
         private const string FontPath = "Assets/TextMesh Pro/Examples & Extras/Resources/Fonts & Materials/Oswald Bold SDF.asset";
         private const string HoverClipPath = "Assets/Assets-meet3/_Course Library/Audio/FX/SFX_UI_Click_1.ogg";
         private const string ClickClipPath = "Assets/Assets-meet3/_Course Library/Audio/FX/SFX_UI_Button_1.ogg";
@@ -41,7 +42,8 @@ namespace ProspectorJourney.UI.Editor
             BuildInScene(TutorialScenePath);
             BuildInScene(VillageScenePath);
             BuildInScene(RoomGameplayScenePath);
-            Debug.Log("[PauseMenuBuilder] Successfully built Pause UI in Room, Tutorial, Village, and Room Gameplay scenes!");
+            BuildInScene(GoldBuyerRoomScenePath);
+            Debug.Log("[PauseMenuBuilder] Successfully built Pause UI in Room, Tutorial, Village, Room Gameplay, and GoldBuyerRoom scenes!");
         }
 
         [MenuItem("ProspectorJourney/Build Pause Menu in Room Scene")]
@@ -264,7 +266,7 @@ namespace ProspectorJourney.UI.Editor
             Button turnPrevBtn, turnNextBtn;
             CreateOptionRow(settingsPanel.transform, font, "Row_TurnType", "TURN TYPE", "SNAP",
                 "Btn_TurnPrev", "Btn_TurnNext", "Text_TurnValue",
-                new Vector2(0f, 95f),
+                new Vector2(0f, 140f),
                 out turnValueText, out turnPrevBtn, out turnNextBtn);
 
             // Row 2: Locomotion Type
@@ -272,7 +274,7 @@ namespace ProspectorJourney.UI.Editor
             Button locoPrevBtn, locoNextBtn;
             CreateOptionRow(settingsPanel.transform, font, "Row_LocomotionType", "LOCOMOTION TYPE", "TELEPORT",
                 "Btn_LocoPrev", "Btn_LocoNext", "Text_LocoValue",
-                new Vector2(0f, 5f),
+                new Vector2(0f, 52f),
                 out locoValueText, out locoPrevBtn, out locoNextBtn);
 
             // Row 3: Audio Volume
@@ -280,8 +282,16 @@ namespace ProspectorJourney.UI.Editor
             Button audioPrevBtn, audioNextBtn;
             CreateOptionRow(settingsPanel.transform, font, "Row_AudioVolume", "AUDIO VOLUME", "100%",
                 "Btn_AudioPrev", "Btn_AudioNext", "Text_AudioValue",
-                new Vector2(0f, -85f),
+                new Vector2(0f, -36f),
                 out audioValueText, out audioPrevBtn, out audioNextBtn);
+
+            // Row 4: Far Grab
+            TextMeshProUGUI farGrabValueText;
+            Button farGrabPrevBtn, farGrabNextBtn;
+            CreateOptionRow(settingsPanel.transform, font, "Row_FarGrab", "FAR GRAB", "ON",
+                "Btn_FarGrabPrev", "Btn_FarGrabNext", "Text_FarGrabValue",
+                new Vector2(0f, -124f),
+                out farGrabValueText, out farGrabPrevBtn, out farGrabNextBtn);
 
             // Save and Exit Button
             GameObject saveBtnObj = new GameObject("Btn_SaveAndExit", typeof(RectTransform));
@@ -321,25 +331,37 @@ namespace ProspectorJourney.UI.Editor
             saveTMP.alignment = TextAlignmentOptions.Center;
             saveTMP.characterSpacing = 2f;
 
+            // 7b. Confirm Quit Panel (Follow-Head Confirmation Dialog with DOTween)
+            GameObject confirmQuitPanel = BuildConfirmQuitPanel(panelsContent.transform, font, out Button btnConfirmYes, out Button btnConfirmCancel);
+
+            if (canvasObj.GetComponent<CanvasGroup>() == null)
+                canvasObj.AddComponent<CanvasGroup>();
+
             // 8. Connect Serialized Properties in PauseMenuController
             SerializedObject so = new SerializedObject(controller);
             so.FindProperty("pauseMenuCanvas").objectReferenceValue = canvasObj;
             so.FindProperty("pausePanel").objectReferenceValue = pauseMainPanel;
             so.FindProperty("settingsPanel").objectReferenceValue = settingsPanel;
+            so.FindProperty("confirmQuitPanel").objectReferenceValue = confirmQuitPanel;
 
             so.FindProperty("btnResume").objectReferenceValue = btnResume;
             so.FindProperty("btnGameOptions").objectReferenceValue = btnOptions;
             so.FindProperty("btnQuit").objectReferenceValue = btnQuit;
+            so.FindProperty("btnConfirmQuitYes").objectReferenceValue = btnConfirmYes;
+            so.FindProperty("btnConfirmQuitCancel").objectReferenceValue = btnConfirmCancel;
 
             so.FindProperty("turnTypeText").objectReferenceValue = turnValueText;
             so.FindProperty("locomotionTypeText").objectReferenceValue = locoValueText;
             so.FindProperty("audioVolumeText").objectReferenceValue = audioValueText;
+            so.FindProperty("farGrabText").objectReferenceValue = farGrabValueText;
             so.FindProperty("turnPrevButton").objectReferenceValue = turnPrevBtn;
             so.FindProperty("turnNextButton").objectReferenceValue = turnNextBtn;
             so.FindProperty("locomotionPrevButton").objectReferenceValue = locoPrevBtn;
             so.FindProperty("locomotionNextButton").objectReferenceValue = locoNextBtn;
             so.FindProperty("audioPrevButton").objectReferenceValue = audioPrevBtn;
             so.FindProperty("audioNextButton").objectReferenceValue = audioNextBtn;
+            so.FindProperty("farGrabPrevButton").objectReferenceValue = farGrabPrevBtn;
+            so.FindProperty("farGrabNextButton").objectReferenceValue = farGrabNextBtn;
             so.FindProperty("saveAndExitButton").objectReferenceValue = saveBtn;
 
             so.FindProperty("audioSource").objectReferenceValue = audioSource;
@@ -352,17 +374,280 @@ namespace ProspectorJourney.UI.Editor
 
             so.ApplyModifiedProperties();
 
-            // Default State: canvas inactive, pause panel active, settings panel inactive
+            // Default State: canvas inactive, pause panel active, settings & confirm panels inactive
             pauseMainPanel.SetActive(true);
             settingsPanel.SetActive(false);
+            confirmQuitPanel.SetActive(false);
             canvasObj.SetActive(false);
+
+            // 9. Build Follow-Object / Follow-Hand Pickup Info UI ONLY on Tutorial path (Tutorial scene + Room scene)
+            // Keep main gameplay scenes (Village + room gameplay scene) free of floating pickup tooltips.
+            bool includePickupInfo = scenePath == RoomScenePath || scenePath == TutorialScenePath;
+            if (includePickupInfo)
+            {
+                BuildPickupInfoUIInActiveScene(font);
+            }
+            else
+            {
+                GameObject existingPickup = GameObject.Find("[Pickup_Info_UI]");
+                if (existingPickup != null)
+                    Object.DestroyImmediate(existingPickup);
+            }
 
             EditorUtility.SetDirty(controller);
             EditorUtility.SetDirty(pauseRoot);
             EditorSceneManager.MarkSceneDirty(activeScene);
             EditorSceneManager.SaveScene(activeScene);
 
-            Debug.Log($"[PauseMenuBuilder] Successfully built and saved [Pause_Menu] in '{scenePath}'");
+            Debug.Log($"[PauseMenuBuilder] Successfully built and saved [Pause_Menu]{(includePickupInfo ? " + [Pickup_Info_UI]" : "")} in '{scenePath}'");
+        }
+
+        private static GameObject BuildConfirmQuitPanel(Transform parent, TMP_FontAsset font, out Button confirmBtn, out Button cancelBtn)
+        {
+            GameObject panel = new GameObject("Confirm_Quit_Panel", typeof(RectTransform), typeof(CanvasGroup));
+            panel.transform.SetParent(parent, false);
+            RectTransform rt = panel.GetComponent<RectTransform>();
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.anchoredPosition = Vector2.zero;
+            rt.sizeDelta = Vector2.zero;
+
+            // High-contrast elevated confirmation card inside the Follow-Head Pause board
+            GameObject card = new GameObject("Confirm_Card", typeof(RectTransform), typeof(Image));
+            card.transform.SetParent(panel.transform, false);
+            RectTransform cardRT = card.GetComponent<RectTransform>();
+            cardRT.anchorMin = new Vector2(0.5f, 0.5f);
+            cardRT.anchorMax = new Vector2(0.5f, 0.5f);
+            cardRT.pivot = new Vector2(0.5f, 0.5f);
+            cardRT.anchoredPosition = new Vector2(0f, -10f);
+            cardRT.sizeDelta = new Vector2(1020f, 470f);
+
+            Image cardImg = card.GetComponent<Image>();
+            cardImg.color = new Color(0.06f, 0.11f, 0.16f, 0.94f);
+            cardImg.raycastTarget = false;
+            CreateWireframeBorder(card, ColorGoldBorder, 3.0f);
+
+            // Title
+            GameObject titleObj = new GameObject("Confirm_Title", typeof(RectTransform));
+            titleObj.transform.SetParent(card.transform, false);
+            RectTransform titleRT = titleObj.GetComponent<RectTransform>();
+            titleRT.anchorMin = new Vector2(0.5f, 1f);
+            titleRT.anchorMax = new Vector2(0.5f, 1f);
+            titleRT.pivot = new Vector2(0.5f, 1f);
+            titleRT.anchoredPosition = new Vector2(0f, -34f);
+            titleRT.sizeDelta = new Vector2(900f, 70f);
+            TextMeshProUGUI titleTMP = titleObj.AddComponent<TextMeshProUGUI>();
+            titleTMP.font = font;
+            titleTMP.text = "CONFIRM QUIT";
+            titleTMP.fontSize = 54f;
+            titleTMP.fontStyle = FontStyles.Bold;
+            titleTMP.color = ColorTitleGold;
+            titleTMP.alignment = TextAlignmentOptions.Center;
+            titleTMP.characterSpacing = 3f;
+            titleTMP.raycastTarget = false;
+
+            CreateHorizontalDivider(card.transform, new Vector2(0f, -112f), 840f);
+
+            // Message Body
+            GameObject bodyObj = new GameObject("Confirm_Message", typeof(RectTransform));
+            bodyObj.transform.SetParent(card.transform, false);
+            RectTransform bodyRT = bodyObj.GetComponent<RectTransform>();
+            bodyRT.anchorMin = new Vector2(0.5f, 0.5f);
+            bodyRT.anchorMax = new Vector2(0.5f, 0.5f);
+            bodyRT.pivot = new Vector2(0.5f, 0.5f);
+            bodyRT.anchoredPosition = new Vector2(0f, 16f);
+            bodyRT.sizeDelta = new Vector2(880f, 130f);
+            TextMeshProUGUI bodyTMP = bodyObj.AddComponent<TextMeshProUGUI>();
+            bodyTMP.font = font;
+            bodyTMP.text = "Return to Main Menu?\nUnsaved floor items in this scene will reset.";
+            bodyTMP.fontSize = 36f;
+            bodyTMP.color = new Color(0.96f, 0.96f, 0.93f, 1.0f);
+            bodyTMP.alignment = TextAlignmentOptions.Center;
+            bodyTMP.raycastTarget = false;
+
+            // Side-by-side action buttons (60px gap)
+            cancelBtn = CreateConfirmButton(
+                card.transform, font, "Btn_ConfirmCancel", "CANCEL",
+                new Vector2(-220f, -142f),
+                new Color(0.14f, 0.21f, 0.29f, 0.96f),
+                new Color(0.24f, 0.36f, 0.48f, 1.0f),
+                new Color(0.32f, 0.45f, 0.58f, 1.0f));
+
+            confirmBtn = CreateConfirmButton(
+                card.transform, font, "Btn_ConfirmQuit", "YES, QUIT",
+                new Vector2(220f, -142f),
+                new Color(0.66f, 0.20f, 0.14f, 0.96f),
+                new Color(0.80f, 0.27f, 0.19f, 1.0f),
+                new Color(0.52f, 0.14f, 0.10f, 1.0f));
+
+            return panel;
+        }
+
+        private static Button CreateConfirmButton(
+            Transform parent, TMP_FontAsset font, string name, string label,
+            Vector2 pos, Color normal, Color highlighted, Color pressed)
+        {
+            GameObject btnObj = new GameObject(name, typeof(RectTransform));
+            btnObj.transform.SetParent(parent, false);
+            RectTransform rt = btnObj.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0.5f, 0.5f);
+            rt.anchorMax = new Vector2(0.5f, 0.5f);
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = pos;
+            rt.sizeDelta = new Vector2(380f, 96f);
+
+            Image img = btnObj.AddComponent<Image>();
+            img.color = normal;
+
+            Button btn = btnObj.AddComponent<Button>();
+            var cb = btn.colors;
+            cb.normalColor = normal;
+            cb.highlightedColor = highlighted;
+            cb.pressedColor = pressed;
+            btn.colors = cb;
+
+            CreateWireframeBorder(btnObj, ColorBtnBorder, 2.5f);
+            btnObj.AddComponent<VRButtonAudioFeedback>();
+
+            GameObject lblObj = new GameObject("Text", typeof(RectTransform));
+            lblObj.transform.SetParent(btnObj.transform, false);
+            RectTransform lblRT = lblObj.GetComponent<RectTransform>();
+            lblRT.anchorMin = Vector2.zero;
+            lblRT.anchorMax = Vector2.one;
+            lblRT.sizeDelta = Vector2.zero;
+
+            TextMeshProUGUI tmp = lblObj.AddComponent<TextMeshProUGUI>();
+            tmp.font = font;
+            tmp.text = label;
+            tmp.fontSize = 42f;
+            tmp.fontStyle = FontStyles.Bold;
+            tmp.color = ColorBtnText;
+            tmp.alignment = TextAlignmentOptions.Center;
+            tmp.characterSpacing = 2f;
+            tmp.raycastTarget = false;
+
+            return btn;
+        }
+
+        private static void BuildPickupInfoUIInActiveScene(TMP_FontAsset font)
+        {
+            GameObject root = GameObject.Find("[Pickup_Info_UI]");
+            if (root == null)
+                root = new GameObject("[Pickup_Info_UI]");
+
+            for (int i = root.transform.childCount - 1; i >= 0; i--)
+                Object.DestroyImmediate(root.transform.GetChild(i).gameObject);
+
+            PickupInfoFollowUI ctrl = root.GetComponent<PickupInfoFollowUI>();
+            if (ctrl == null)
+                ctrl = root.AddComponent<PickupInfoFollowUI>();
+
+            GameObject canvasObj = new GameObject("PickupInfo_Canvas", typeof(RectTransform));
+            canvasObj.transform.SetParent(root.transform, false);
+            RectTransform canvasRT = canvasObj.GetComponent<RectTransform>();
+            canvasRT.sizeDelta = new Vector2(520f, 200f);
+            canvasRT.localScale = Vector3.one * 0.00085f;
+
+            Canvas canvas = canvasObj.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+            canvas.sortingOrder = 45;
+
+            CanvasGroup cg = canvasObj.AddComponent<CanvasGroup>();
+            cg.alpha = 0f;
+            cg.interactable = false;
+            cg.blocksRaycasts = false;
+
+            GameObject cardObj = new GameObject("Card_Panel", typeof(RectTransform), typeof(Image));
+            cardObj.transform.SetParent(canvasObj.transform, false);
+            RectTransform cardRT = cardObj.GetComponent<RectTransform>();
+            cardRT.anchorMin = Vector2.zero;
+            cardRT.anchorMax = Vector2.one;
+            cardRT.sizeDelta = Vector2.zero;
+            cardRT.anchoredPosition = Vector2.zero;
+
+            Image cardImg = cardObj.GetComponent<Image>();
+            cardImg.color = new Color(0.07f, 0.12f, 0.17f, 0.92f);
+            cardImg.raycastTarget = false;
+            CreateWireframeBorder(cardObj, ColorGoldBorder, 3.0f);
+
+            // Title (Object Name)
+            GameObject titleObj = new GameObject("Header_Title", typeof(RectTransform));
+            titleObj.transform.SetParent(cardObj.transform, false);
+            RectTransform titleRT = titleObj.GetComponent<RectTransform>();
+            titleRT.anchorMin = new Vector2(0.5f, 1f);
+            titleRT.anchorMax = new Vector2(0.5f, 1f);
+            titleRT.pivot = new Vector2(0.5f, 1f);
+            titleRT.anchoredPosition = new Vector2(0f, -16f);
+            titleRT.sizeDelta = new Vector2(480f, 54f);
+            TextMeshProUGUI titleTMP = titleObj.AddComponent<TextMeshProUGUI>();
+            titleTMP.font = font;
+            titleTMP.text = "GOLD BAR";
+            titleTMP.fontSize = 42f;
+            titleTMP.fontStyle = FontStyles.Bold;
+            titleTMP.color = ColorTitleGold;
+            titleTMP.alignment = TextAlignmentOptions.Center;
+            titleTMP.characterSpacing = 2f;
+            titleTMP.raycastTarget = false;
+
+            // Mode Status Badge
+            GameObject badgeObj = new GameObject("Mode_Badge_Bg", typeof(RectTransform), typeof(Image));
+            badgeObj.transform.SetParent(cardObj.transform, false);
+            RectTransform badgeRT = badgeObj.GetComponent<RectTransform>();
+            badgeRT.anchorMin = new Vector2(0.5f, 0.5f);
+            badgeRT.anchorMax = new Vector2(0.5f, 0.5f);
+            badgeRT.pivot = new Vector2(0.5f, 0.5f);
+            badgeRT.anchoredPosition = new Vector2(0f, -4f);
+            badgeRT.sizeDelta = new Vector2(400f, 48f);
+            Image badgeImg = badgeObj.GetComponent<Image>();
+            badgeImg.color = new Color(0.11f, 0.44f, 0.50f, 1.0f);
+            badgeImg.raycastTarget = false;
+
+            GameObject badgeLblObj = new GameObject("Mode_Badge_Text", typeof(RectTransform));
+            badgeLblObj.transform.SetParent(badgeObj.transform, false);
+            RectTransform badgeLblRT = badgeLblObj.GetComponent<RectTransform>();
+            badgeLblRT.anchorMin = Vector2.zero;
+            badgeLblRT.anchorMax = Vector2.one;
+            badgeLblRT.sizeDelta = Vector2.zero;
+            TextMeshProUGUI badgeTMP = badgeLblObj.AddComponent<TextMeshProUGUI>();
+            badgeTMP.font = font;
+            badgeTMP.text = "NEAR & FAR GRAB";
+            badgeTMP.fontSize = 28f;
+            badgeTMP.fontStyle = FontStyles.Bold;
+            badgeTMP.color = new Color(0.98f, 0.98f, 0.96f, 1.0f);
+            badgeTMP.alignment = TextAlignmentOptions.Center;
+            badgeTMP.characterSpacing = 1.5f;
+            badgeTMP.raycastTarget = false;
+
+            // Hint Subtitle
+            GameObject hintObj = new GameObject("Hint_Text", typeof(RectTransform));
+            hintObj.transform.SetParent(cardObj.transform, false);
+            RectTransform hintRT = hintObj.GetComponent<RectTransform>();
+            hintRT.anchorMin = new Vector2(0.5f, 0f);
+            hintRT.anchorMax = new Vector2(0.5f, 0f);
+            hintRT.pivot = new Vector2(0.5f, 0f);
+            hintRT.anchoredPosition = new Vector2(0f, 18f);
+            hintRT.sizeDelta = new Vector2(480f, 40f);
+            TextMeshProUGUI hintTMP = hintObj.AddComponent<TextMeshProUGUI>();
+            hintTMP.font = font;
+            hintTMP.text = "L: Auto-Snap  |  R: Far Attach";
+            hintTMP.fontSize = 24f;
+            hintTMP.color = new Color(0.92f, 0.94f, 0.95f, 0.96f);
+            hintTMP.alignment = TextAlignmentOptions.Center;
+            hintTMP.raycastTarget = false;
+
+            SerializedObject soInfo = new SerializedObject(ctrl);
+            soInfo.FindProperty("infoCanvas").objectReferenceValue = canvas;
+            soInfo.FindProperty("cardTransform").objectReferenceValue = cardRT;
+            soInfo.FindProperty("canvasGroup").objectReferenceValue = cg;
+            soInfo.FindProperty("titleText").objectReferenceValue = titleTMP;
+            soInfo.FindProperty("badgeBackground").objectReferenceValue = badgeImg;
+            soInfo.FindProperty("badgeText").objectReferenceValue = badgeTMP;
+            soInfo.FindProperty("hintText").objectReferenceValue = hintTMP;
+            soInfo.ApplyModifiedPropertiesWithoutUndo();
+
+            canvasObj.SetActive(false);
+            EditorUtility.SetDirty(ctrl);
+            EditorUtility.SetDirty(root);
         }
 
         private static Button CreateStyledButton(Transform parent, TMP_FontAsset font, string name, string labelText, Vector2 pos)
@@ -419,7 +704,7 @@ namespace ProspectorJourney.UI.Editor
             rowRT.anchorMax = new Vector2(0.5f, 0.5f);
             rowRT.pivot = new Vector2(0.5f, 0.5f);
             rowRT.anchoredPosition = localPos;
-            rowRT.sizeDelta = new Vector2(1040f, 90f);
+            rowRT.sizeDelta = new Vector2(1040f, 80f);
 
             Image rowImg = rowObj.AddComponent<Image>();
             rowImg.color = new Color(0f, 0f, 0f, 0f);

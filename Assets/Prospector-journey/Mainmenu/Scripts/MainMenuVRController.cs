@@ -15,7 +15,7 @@ namespace ProspectorJourney.UI
 
         [Header("Scene Names")]
         [SerializeField] private string mainGameScene = "Village";
-        [SerializeField] private string tutorialScene = "Tutorial scene";
+        [SerializeField] private string tutorialScene = "Room scene";
 
         [Header("Audio SFX")]
         [SerializeField] private AudioSource audioSource;
@@ -32,16 +32,19 @@ namespace ProspectorJourney.UI
         [SerializeField] private Toggle vignetteToggle;
         [SerializeField] private Slider volumeSlider;
 
-        [Header("Game Options UI (Turn, Locomotion & Audio)")]
+        [Header("Game Options UI (Turn, Locomotion, Audio & Far Grab)")]
         [SerializeField] private TextMeshProUGUI turnTypeText;
         [SerializeField] private TextMeshProUGUI locomotionTypeText;
         [SerializeField] private TextMeshProUGUI audioVolumeText;
+        [SerializeField] private TextMeshProUGUI farGrabText;
         [SerializeField] private Button turnPrevButton;
         [SerializeField] private Button turnNextButton;
         [SerializeField] private Button locomotionPrevButton;
         [SerializeField] private Button locomotionNextButton;
         [SerializeField] private Button audioPrevButton;
         [SerializeField] private Button audioNextButton;
+        [SerializeField] private Button farGrabPrevButton;
+        [SerializeField] private Button farGrabNextButton;
         [SerializeField] private Button saveAndExitButton;
 
         [Header("Main Menu Navigation Buttons (Auto-Bound)")]
@@ -60,36 +63,43 @@ namespace ProspectorJourney.UI
         private TurnTypeOption currentTurnType = TurnTypeOption.Snap;
         private LocomotionTypeOption currentLocomotionType = LocomotionTypeOption.Continuous;
         private int currentAudioPercent = 100;
+        private bool currentFarGrabEnabled = true;
 
         [Header("VR Lazy Follow Settings")]
         [Tooltip("Enable smooth VR follow that stays at eye height and respects horizontal gaze.")]
-        [SerializeField] private bool enableLazyFollow = false;
+        [SerializeField] private bool enableLazyFollow = true;
         [Tooltip("Reference to the VR camera. Defaults to Camera.main.")]
         [SerializeField] private Transform targetCamera;
         [Tooltip("Distance from the camera in meters.")]
-        [SerializeField] private float followDistance = 1.6f;
+        [SerializeField] private float followDistance = 1.55f;
         [Tooltip("Height offset relative to camera eye level.")]
         [SerializeField] private float heightOffset = 0.0f;
-        [Tooltip("Horizontal smoothing speed.")]
-        [SerializeField] private float followSpeed = 6.0f;
+        [Tooltip("Horizontal angle deadzone in degrees before menu smoothly catches up to head turn.")]
+        [SerializeField] private float deadzoneAngle = 14f;
+        [Tooltip("Angle in degrees at which catch-up settles back to still.")]
+        [SerializeField] private float catchUpThreshold = 1.5f;
+        [Tooltip("Horizontal position & rotation smoothing speed.")]
+        [SerializeField] private float followSpeed = 5.0f;
+        [Tooltip("Vertical eye-height smoothing speed.")]
+        [SerializeField] private float heightSpeed = 4.0f;
 
         [Header("Stationary 3D World Placement")]
-        [Tooltip("World position when enableLazyFollow is false.")]
-        [SerializeField] private Vector3 stationaryWorldPosition = new Vector3(0f, 1.45f, 1.85f);
+        [Tooltip("World position fallback when enableLazyFollow is false or before camera tracking initializes.")]
+        [SerializeField] private Vector3 stationaryWorldPosition = new Vector3(0f, 1.65f, 1.55f);
         [Tooltip("World Euler rotation when enableLazyFollow is false (faces player spawn at 0,0,0).")]
         [SerializeField] private Vector3 stationaryWorldEuler = Vector3.zero;
 
         [Header("Obstacle Avoidance")]
-        [Tooltip("Avoid clipping menu into walls, rocks, and environment obstacles.")]
-        [SerializeField] private bool enableObstacleAvoidance = true;
+        [Tooltip("Avoid clipping menu into walls, rocks, and environment obstacles (ignores player rig).")]
+        [SerializeField] private bool enableObstacleAvoidance = false;
         [SerializeField] private float obstacleBuffer = 0.25f;
-        [SerializeField] private float minFollowDistance = 0.85f;
+        [SerializeField] private float minFollowDistance = 1.25f;
 
         [Header("Pitch Tilt Settings")]
         [Tooltip("Allow gentle pitch tilt towards camera without flying into ceiling/floor.")]
-        [SerializeField] private bool enableSubtlePitch = true;
+        [SerializeField] private bool enableSubtlePitch = false;
         [Tooltip("Max pitch angle in degrees (strictly clamped so menu never flips flat).")]
-        [SerializeField] private float maxPitchAngle = 12f;
+        [SerializeField] private float maxPitchAngle = 10f;
 
         public bool EnableLazyFollow => enableLazyFollow;
         public Vector3 StationaryWorldPosition => stationaryWorldPosition;
@@ -109,14 +119,18 @@ namespace ProspectorJourney.UI
         public bool IsMenuMoving { get; private set; }
 
         private Vector3 currentHorizontalFacing = Vector3.forward;
+        private float currentYaw = 0f;
+        private bool isCatchingUp = false;
         private Vector3 lastPosition;
-        private Vector3 lastCamPosition;
+        private bool hasInitialSnap = false;
 
         private void Awake()
         {
-            // Initial positioning guard: if the canvas starts at floor level (y < 0.8m),
-            // immediately elevate it to default eye level (1.45m)
-            if (transform.position.y < 0.8f)
+            if (!enableLazyFollow)
+            {
+                PlantAtStationaryPosition();
+            }
+            else if (transform.position.y < 0.8f)
             {
                 transform.position = stationaryWorldPosition;
             }
@@ -304,6 +318,23 @@ namespace ProspectorJourney.UI
             StepAudioVolume(10);
         }
 
+        public void OnFarGrabPrev()
+        {
+            ToggleFarGrab();
+        }
+
+        public void OnFarGrabNext()
+        {
+            ToggleFarGrab();
+        }
+
+        private void ToggleFarGrab()
+        {
+            currentFarGrabEnabled = !currentFarGrabEnabled;
+            UpdateOptionsUI();
+            PlayClickSound();
+        }
+
         private void StepAudioVolume(int deltaPercent)
         {
             currentAudioPercent = Mathf.Clamp(currentAudioPercent + deltaPercent, 0, 100);
@@ -343,6 +374,7 @@ namespace ProspectorJourney.UI
             PlayerPrefs.SetInt("VR_LocomotionType", (int)currentLocomotionType);
             PlayerPrefs.SetInt("VR_SnapTurn", currentTurnType == TurnTypeOption.Snap ? 1 : 0);
             PlayerPrefs.SetFloat("Audio_Volume", vol);
+            PlayerPrefs.SetInt(VRSettingsApplier.PrefFarGrab, currentFarGrabEnabled ? 1 : 0);
             PlayerPrefs.Save();
 
             // Apply immediately to rig & master audio
@@ -350,7 +382,7 @@ namespace ProspectorJourney.UI
             ProspectorJourney.UI.VRSettingsApplier.ApplyCurrentSettings();
 
             PlayClickSound();
-            Debug.Log($"[Prospector Journey] Saved Game Options: Turn={currentTurnType}, Locomotion={currentLocomotionType}, Audio={currentAudioPercent}%");
+            Debug.Log($"[Prospector Journey] Saved Game Options: Turn={currentTurnType}, Locomotion={currentLocomotionType}, Audio={currentAudioPercent}%, FarGrab={(currentFarGrabEnabled ? "ON" : "OFF")}");
             ShowPanel(mainPanel);
         }
 
@@ -369,6 +401,11 @@ namespace ProspectorJourney.UI
             if (audioVolumeText != null)
             {
                 audioVolumeText.text = currentAudioPercent <= 0 ? "MUTE" : $"{currentAudioPercent}%";
+            }
+
+            if (farGrabText != null)
+            {
+                farGrabText.text = currentFarGrabEnabled ? "ON" : "OFF";
             }
         }
         #endregion
@@ -416,6 +453,7 @@ namespace ProspectorJourney.UI
 
             float vol = Mathf.Clamp01(PlayerPrefs.GetFloat("Audio_Volume", 1f));
             currentAudioPercent = Mathf.Clamp(Mathf.RoundToInt(vol * 10f) * 10, 0, 100);
+            currentFarGrabEnabled = VRSettingsApplier.IsFarGrabEnabled;
             AudioListener.volume = currentAudioPercent / 100f;
             if (volumeSlider != null)
             {
@@ -457,12 +495,15 @@ namespace ProspectorJourney.UI
                 if (locomotionNextButton == null) locomotionNextButton = FindButtonByName(settingsPanel.transform, "Btn_LocoNext");
                 if (audioPrevButton == null) audioPrevButton = FindButtonByName(settingsPanel.transform, "Btn_AudioPrev");
                 if (audioNextButton == null) audioNextButton = FindButtonByName(settingsPanel.transform, "Btn_AudioNext");
+                if (farGrabPrevButton == null) farGrabPrevButton = FindButtonByName(settingsPanel.transform, "Btn_FarGrabPrev");
+                if (farGrabNextButton == null) farGrabNextButton = FindButtonByName(settingsPanel.transform, "Btn_FarGrabNext");
                 if (saveAndExitButton == null) saveAndExitButton = FindButtonByName(settingsPanel.transform, "Btn_SaveAndExit");
                 if (saveAndExitButton == null) saveAndExitButton = FindButtonByName(settingsPanel.transform, "Btn_BackFromSettings");
 
                 if (turnTypeText == null) turnTypeText = FindTextByName(settingsPanel.transform, "Text_TurnValue");
                 if (locomotionTypeText == null) locomotionTypeText = FindTextByName(settingsPanel.transform, "Text_LocoValue");
                 if (audioVolumeText == null) audioVolumeText = FindTextByName(settingsPanel.transform, "Text_AudioValue");
+                if (farGrabText == null) farGrabText = FindTextByName(settingsPanel.transform, "Text_FarGrabValue");
             }
 
             // Hook up listeners reliably
@@ -482,6 +523,8 @@ namespace ProspectorJourney.UI
             BindClick(locomotionNextButton, OnLocomotionTypeNext);
             BindClick(audioPrevButton, OnAudioVolumePrev);
             BindClick(audioNextButton, OnAudioVolumeNext);
+            BindClick(farGrabPrevButton, OnFarGrabPrev);
+            BindClick(farGrabNextButton, OnFarGrabNext);
             BindClick(saveAndExitButton, OnSaveAndExitSettings);
         }
 
@@ -544,20 +587,26 @@ namespace ProspectorJourney.UI
 
             Vector3 camFwd = targetCamera.forward;
             camFwd.y = 0f;
-            currentHorizontalFacing = camFwd.sqrMagnitude > 0.001f ? camFwd.normalized : Vector3.forward;
+            if (camFwd.sqrMagnitude > 0.001f)
+            {
+                camFwd.Normalize();
+                currentYaw = Mathf.Atan2(camFwd.x, camFwd.z) * Mathf.Rad2Deg;
+            }
+            else
+            {
+                currentYaw = 0f;
+            }
+            currentHorizontalFacing = Quaternion.Euler(0f, currentYaw, 0f) * Vector3.forward;
 
-            Vector3 snapPos = targetCamera.position + currentHorizontalFacing * followDistance;
-
-            // Ensure eye height is never at floor level (0).
-            // On scene transition or before VR tracking establishes, camera Y can be near 0.
-            // Fall back to stationaryWorldPosition.y (1.45m) as safe default eye level.
             float eyeY = targetCamera.position.y >= 0.8f ? targetCamera.position.y : stationaryWorldPosition.y;
+            Vector3 snapPos = targetCamera.position + currentHorizontalFacing * followDistance;
             snapPos.y = eyeY + heightOffset;
 
             transform.position = snapPos;
             transform.rotation = ComputeTargetRotation(snapPos, currentHorizontalFacing);
             lastPosition = snapPos;
-            lastCamPosition = targetCamera.position;
+            isCatchingUp = false;
+            hasInitialSnap = targetCamera.position.y >= 0.8f;
             IsMenuMoving = false;
         }
 
@@ -576,76 +625,84 @@ namespace ProspectorJourney.UI
                 else return;
             }
 
+            // If XR tracking wasn't ready during Start (camY < 0.8m), snap cleanly once tracking arrives
+            if (!hasInitialSnap && targetCamera.position.y >= 0.8f)
+            {
+                SnapToFront();
+                return;
+            }
+
+            float dt = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
             Vector3 camPos = targetCamera.position;
             Vector3 camFwd = targetCamera.forward;
             camFwd.y = 0f;
 
-            if (camFwd.sqrMagnitude < 0.001f) camFwd = Vector3.forward;
-            else camFwd.Normalize();
+            // Only update target horizontal yaw when player isn't looking almost straight up/down
+            if (camFwd.sqrMagnitude > 0.02f)
+            {
+                camFwd.Normalize();
+                float targetYaw = Mathf.Atan2(camFwd.x, camFwd.z) * Mathf.Rad2Deg;
+                float yawError = Mathf.Abs(Mathf.DeltaAngle(currentYaw, targetYaw));
 
-            // Check if player is actively walking/moving horizontally
-            Vector3 camDelta = camPos - lastCamPosition;
-            camDelta.y = 0f;
-            bool isPlayerWalking = camDelta.sqrMagnitude > 0.0001f;
+                if (!isCatchingUp && yawError > deadzoneAngle)
+                {
+                    isCatchingUp = true;
+                }
+                else if (isCatchingUp && yawError <= catchUpThreshold)
+                {
+                    isCatchingUp = false;
+                }
 
-            // Height adaptation:
-            // Always ensure menu stays at comfortable eye level.
-            // If the canvas spawned near floor level (y < 0.8m), immediately snap to eye level!
+                if (isCatchingUp)
+                {
+                    float yawT = 1f - Mathf.Exp(-followSpeed * dt);
+                    currentYaw = Mathf.LerpAngle(currentYaw, targetYaw, yawT);
+                }
+            }
+
+            currentHorizontalFacing = Quaternion.Euler(0f, currentYaw, 0f) * Vector3.forward;
+
+            // Optional obstacle avoidance that strictly ignores the player XR Rig & UI layers
+            float effectiveDist = followDistance;
+            if (enableObstacleAvoidance)
+            {
+                int obstacleMask = ~LayerMask.GetMask("UI", "Ignore Raycast");
+                Transform rigRoot = targetCamera.root;
+                RaycastHit[] hits = Physics.SphereCastAll(camPos, 0.18f, currentHorizontalFacing, followDistance, obstacleMask, QueryTriggerInteraction.Ignore);
+                float nearestHit = float.MaxValue;
+                for (int i = 0; i < hits.Length; i++)
+                {
+                    var h = hits[i];
+                    if (h.collider == null) continue;
+                    if (rigRoot != null && h.collider.transform.IsChildOf(rigRoot)) continue;
+                    if (h.distance > 0.05f && h.distance < nearestHit)
+                        nearestHit = h.distance;
+                }
+                if (nearestHit < float.MaxValue)
+                {
+                    effectiveDist = Mathf.Clamp(nearestHit - obstacleBuffer, minFollowDistance, followDistance);
+                }
+            }
+
+            // Compute smooth target position on horizontal arc around player's eye level
             float eyeLevelY = camPos.y >= 0.8f ? camPos.y : stationaryWorldPosition.y;
             float desiredY = eyeLevelY + heightOffset;
+            float posT = 1f - Mathf.Exp(-followSpeed * dt);
+            float heightT = 1f - Mathf.Exp(-heightSpeed * dt);
 
-            if (transform.position.y < 0.8f)
-            {
-                Vector3 p = transform.position;
-                p.y = desiredY;
-                transform.position = p;
-            }
-            else if (Mathf.Abs(transform.position.y - desiredY) > 0.02f)
-            {
-                float currentY = transform.position.y;
-                float newY = Mathf.Lerp(currentY, desiredY, 5f * Time.deltaTime);
-                Vector3 p = transform.position;
-                p.y = newY;
-                transform.position = p;
-            }
+            Vector3 targetPos = camPos + currentHorizontalFacing * effectiveDist;
+            targetPos.y = transform.position.y < 0.8f ? desiredY : Mathf.Lerp(transform.position.y, desiredY, heightT);
 
-            if (isPlayerWalking)
-            {
-                // Translate in direct lockstep with player movement so menu moves instantly when user walks
-                transform.position += camDelta;
+            Vector3 nextPos = Vector3.Lerp(transform.position, targetPos, posT);
+            nextPos.y = targetPos.y;
+            transform.position = nextPos;
 
-                // While walking, smoothly update facing direction towards camera forward
-                float angle = Vector3.Angle(currentHorizontalFacing, camFwd);
-                if (angle > 10f)
-                {
-                    currentHorizontalFacing = Vector3.Slerp(currentHorizontalFacing, camFwd, followSpeed * Time.deltaTime).normalized;
-                }
-
-                // Obstacle avoidance: prevent menu from penetrating walls/rocks if player walks into obstacles
-                if (enableObstacleAvoidance)
-                {
-                    int obstacleMask = ~LayerMask.GetMask("UI", "Ignore Raycast");
-                    if (Physics.SphereCast(camPos, 0.2f, currentHorizontalFacing, out RaycastHit hit, followDistance, obstacleMask, QueryTriggerInteraction.Ignore))
-                    {
-                        float safeDist = Mathf.Clamp(hit.distance - obstacleBuffer, minFollowDistance, followDistance);
-                        Vector3 safePos = camPos + currentHorizontalFacing * safeDist;
-                        safePos.y = desiredY;
-                        transform.position = Vector3.Lerp(transform.position, safePos, 15f * Time.deltaTime);
-                    }
-                }
-
-                // Smoothly orient facing towards player while walking
-                Quaternion targetRot = ComputeTargetRotation(transform.position, currentHorizontalFacing);
-                transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, followSpeed * Time.deltaTime);
-            }
-            // When user is standing still ("player stay"):
-            // The board stays 100% stationary horizontally in 3D world space.
-            // Head gaze rotation does NOT move the board, allowing natural 360° VR immersion!
+            Quaternion targetRot = ComputeTargetRotation(transform.position, currentHorizontalFacing);
+            transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, posT);
 
             float moveDelta = (transform.position - lastPosition).sqrMagnitude;
             lastPosition = transform.position;
-            lastCamPosition = camPos;
-            IsMenuMoving = isPlayerWalking || (moveDelta > 0.005f);
+            IsMenuMoving = isCatchingUp || (moveDelta > 0.0004f);
         }
 
         private Quaternion ComputeTargetRotation(Vector3 menuPos, Vector3 forwardDir)

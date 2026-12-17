@@ -33,10 +33,17 @@ namespace ProspectorJourney.UI
             SpawnAtOrigin();
         }
 
-        private void Start()
+        private System.Collections.IEnumerator Start()
         {
             ResetAllSimulatorOffsets();
             SpawnAtOrigin();
+
+            // Re-apply resting hand positions after XRInteractionSimulator finishes spawning on frame 0
+            yield return null;
+            if (!PlayerBodyCollision.IsRealVRDeviceActive())
+            {
+                ResetAllSimulatorOffsets();
+            }
         }
 
         private void Update()

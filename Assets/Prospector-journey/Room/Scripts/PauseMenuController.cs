@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using DG.Tweening;
 using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.SceneManagement;
@@ -29,22 +30,31 @@ namespace ProspectorJourney.UI
         [SerializeField] private GameObject pausePanel;
         [Tooltip("Game Options panel (Turn Type, Locomotion Type, Save & Exit).")]
         [SerializeField] private GameObject settingsPanel;
+        [Tooltip("Follow-Head Quit Confirmation panel with Yes/Cancel buttons.")]
+        [SerializeField] private GameObject confirmQuitPanel;
 
         [Header("Main Pause Buttons")]
         [SerializeField] private Button btnResume;
         [SerializeField] private Button btnGameOptions;
         [SerializeField] private Button btnQuit;
 
-        [Header("Game Options UI (Turn, Locomotion & Audio)")]
+        [Header("Confirm Quit Dialog Buttons")]
+        [SerializeField] private Button btnConfirmQuitYes;
+        [SerializeField] private Button btnConfirmQuitCancel;
+
+        [Header("Game Options UI (Turn, Locomotion, Audio & Far Grab)")]
         [SerializeField] private TextMeshProUGUI turnTypeText;
         [SerializeField] private TextMeshProUGUI locomotionTypeText;
         [SerializeField] private TextMeshProUGUI audioVolumeText;
+        [SerializeField] private TextMeshProUGUI farGrabText;
         [SerializeField] private Button turnPrevButton;
         [SerializeField] private Button turnNextButton;
         [SerializeField] private Button locomotionPrevButton;
         [SerializeField] private Button locomotionNextButton;
         [SerializeField] private Button audioPrevButton;
         [SerializeField] private Button audioNextButton;
+        [SerializeField] private Button farGrabPrevButton;
+        [SerializeField] private Button farGrabNextButton;
         [SerializeField] private Button saveAndExitButton;
 
         [Header("Spatial VR Follow Settings")]
@@ -74,11 +84,17 @@ namespace ProspectorJourney.UI
         private TurnTypeOption currentTurnType = TurnTypeOption.Snap;
         private LocomotionTypeOption currentLocomotionType = LocomotionTypeOption.Teleport;
         private int currentAudioPercent = 100;
+        private bool currentFarGrabEnabled = true;
 
         private Vector3 currentHorizontalFacing = Vector3.forward;
         private bool isCatchingUp = false;
         private Vector3 lastPosition;
         private bool m_PrevMenuPressed = false;
+        private Vector3 m_CanvasBaseScale = Vector3.one * 0.00165f;
+        private CanvasGroup m_PauseCanvasGroup;
+        private CanvasGroup m_ConfirmCanvasGroup;
+
+        public bool IsConfirmQuitOpen => confirmQuitPanel != null && confirmQuitPanel.activeSelf;
 
         private void Awake()
         {
@@ -101,9 +117,23 @@ namespace ProspectorJourney.UI
             LoadSettings();
             BindButtons();
 
+            // Cache base scale and CanvasGroups for DOTween animations
+            if (pauseMenuCanvas != null)
+            {
+                m_CanvasBaseScale = pauseMenuCanvas.transform.localScale;
+                m_PauseCanvasGroup = pauseMenuCanvas.GetComponent<CanvasGroup>();
+                if (m_PauseCanvasGroup == null) m_PauseCanvasGroup = pauseMenuCanvas.AddComponent<CanvasGroup>();
+            }
+            if (confirmQuitPanel != null)
+            {
+                m_ConfirmCanvasGroup = confirmQuitPanel.GetComponent<CanvasGroup>();
+                if (m_ConfirmCanvasGroup == null) m_ConfirmCanvasGroup = confirmQuitPanel.AddComponent<CanvasGroup>();
+            }
+
             // Default state: canvas inactive, pause panel ready
             if (pausePanel != null) pausePanel.SetActive(true);
             if (settingsPanel != null) settingsPanel.SetActive(false);
+            if (confirmQuitPanel != null) confirmQuitPanel.SetActive(false);
             if (pauseMenuCanvas != null) pauseMenuCanvas.SetActive(false);
         }
 
@@ -176,8 +206,12 @@ namespace ProspectorJourney.UI
                 }
                 else
                 {
-                    // If in Settings panel, Escape / Menu returns to Pause panel
-                    if (settingsPanel != null && settingsPanel.activeSelf)
+                    // If in Settings or Confirm Quit panel, Escape / Menu returns to Pause panel
+                    if (confirmQuitPanel != null && confirmQuitPanel.activeSelf)
+                    {
+                        OnCancelQuitConfirmation();
+                    }
+                    else if (settingsPanel != null && settingsPanel.activeSelf)
                     {
                         OnBackFromSettings();
                     }
@@ -211,7 +245,12 @@ namespace ProspectorJourney.UI
 
             if (pausePanel != null) pausePanel.SetActive(true);
             if (settingsPanel != null) settingsPanel.SetActive(false);
-            if (pauseMenuCanvas != null) pauseMenuCanvas.SetActive(true);
+            if (confirmQuitPanel != null) confirmQuitPanel.SetActive(false);
+            if (pauseMenuCanvas != null)
+            {
+                pauseMenuCanvas.SetActive(true);
+                AnimatePanelIn(pauseMenuCanvas.transform, m_PauseCanvasGroup, m_CanvasBaseScale);
+            }
 
             PlayClickSound();
 
@@ -234,7 +273,14 @@ namespace ProspectorJourney.UI
                 VRSettingsApplier.ApplySettingsToRig(rig);
             }
 
-            if (pauseMenuCanvas != null) pauseMenuCanvas.SetActive(false);
+            if (pauseMenuCanvas != null)
+            {
+                pauseMenuCanvas.transform.DOKill();
+                if (m_PauseCanvasGroup != null) m_PauseCanvasGroup.DOKill();
+                pauseMenuCanvas.transform.localScale = m_CanvasBaseScale;
+                pauseMenuCanvas.SetActive(false);
+            }
+            if (confirmQuitPanel != null) confirmQuitPanel.SetActive(false);
             IsMenuMoving = false;
 
             PlayClickSound();
@@ -264,21 +310,70 @@ namespace ProspectorJourney.UI
             PlayerPrefs.SetInt("VR_LocomotionType", (int)currentLocomotionType);
             PlayerPrefs.SetInt("VR_SnapTurn", currentTurnType == TurnTypeOption.Snap ? 1 : 0);
             PlayerPrefs.SetFloat("Audio_Volume", vol);
+            PlayerPrefs.SetInt(VRSettingsApplier.PrefFarGrab, currentFarGrabEnabled ? 1 : 0);
             PlayerPrefs.Save();
 
             AudioListener.volume = vol;
             PlayClickSound();
-            Debug.Log($"[PauseMenuController] Saved Game Options: Turn={currentTurnType}, Locomotion={currentLocomotionType}, Audio={currentAudioPercent}%");
+            Debug.Log($"[PauseMenuController] Saved Game Options: Turn={currentTurnType}, Locomotion={currentLocomotionType}, Audio={currentAudioPercent}%, FarGrab={(currentFarGrabEnabled ? "ON" : "OFF")}");
 
             // Apply immediately to rig
-            var rig = GameObject.Find("XR Origin (XR Rig)");
-            if (rig != null)
-            {
-                VRSettingsApplier.ApplySettingsToRig(rig);
-            }
+            VRSettingsApplier.ApplyCurrentSettings();
 
             if (settingsPanel != null) settingsPanel.SetActive(false);
             if (pausePanel != null) pausePanel.SetActive(true);
+        }
+
+        public void OnRequestQuitToMainMenu()
+        {
+            PlayClickSound();
+            if (confirmQuitPanel == null)
+            {
+                OnClickQuitToMainMenu();
+                return;
+            }
+
+            if (pausePanel != null) pausePanel.SetActive(false);
+            if (settingsPanel != null) settingsPanel.SetActive(false);
+            confirmQuitPanel.SetActive(true);
+            AnimatePanelIn(confirmQuitPanel.transform, m_ConfirmCanvasGroup, Vector3.one);
+        }
+
+        public void OnCancelQuitConfirmation()
+        {
+            PlayClickSound();
+            if (confirmQuitPanel != null)
+            {
+                confirmQuitPanel.transform.DOKill();
+                if (m_ConfirmCanvasGroup != null) m_ConfirmCanvasGroup.DOKill();
+                confirmQuitPanel.SetActive(false);
+            }
+            if (pausePanel != null)
+            {
+                pausePanel.SetActive(true);
+                AnimatePanelIn(pausePanel.transform, null, Vector3.one);
+            }
+        }
+
+        private void AnimatePanelIn(Transform target, CanvasGroup cg, Vector3 finalScale)
+        {
+            if (target == null) return;
+            target.DOKill();
+            target.localScale = finalScale * 0.88f;
+            target.DOScale(finalScale, 0.22f)
+                .SetEase(Ease.OutBack)
+                .SetUpdate(true)
+                .SetLink(target.gameObject);
+
+            if (cg != null)
+            {
+                cg.DOKill();
+                cg.alpha = 0f;
+                cg.DOFade(1f, 0.18f)
+                    .SetEase(Ease.OutQuad)
+                    .SetUpdate(true)
+                    .SetLink(target.gameObject);
+            }
         }
 
         public void OnClickQuitToMainMenu()
@@ -338,6 +433,23 @@ namespace ProspectorJourney.UI
             StepAudioVolume(10);
         }
 
+        public void OnFarGrabPrev()
+        {
+            ToggleFarGrab();
+        }
+
+        public void OnFarGrabNext()
+        {
+            ToggleFarGrab();
+        }
+
+        private void ToggleFarGrab()
+        {
+            currentFarGrabEnabled = !currentFarGrabEnabled;
+            UpdateOptionsUI();
+            PlayClickSound();
+        }
+
         private void StepAudioVolume(int deltaPercent)
         {
             currentAudioPercent = Mathf.Clamp(currentAudioPercent + deltaPercent, 0, 100);
@@ -384,6 +496,11 @@ namespace ProspectorJourney.UI
             {
                 audioVolumeText.text = currentAudioPercent <= 0 ? "MUTE" : $"{currentAudioPercent}%";
             }
+
+            if (farGrabText != null)
+            {
+                farGrabText.text = currentFarGrabEnabled ? "ON" : "OFF";
+            }
         }
 
         private void LoadSettings()
@@ -392,6 +509,7 @@ namespace ProspectorJourney.UI
             currentLocomotionType = (LocomotionTypeOption)PlayerPrefs.GetInt("VR_LocomotionType", 1);
             float vol = Mathf.Clamp01(PlayerPrefs.GetFloat("Audio_Volume", 1f));
             currentAudioPercent = Mathf.Clamp(Mathf.RoundToInt(vol * 10f) * 10, 0, 100);
+            currentFarGrabEnabled = VRSettingsApplier.IsFarGrabEnabled;
             AudioListener.volume = currentAudioPercent / 100f;
             UpdateOptionsUI();
         }
@@ -528,11 +646,22 @@ namespace ProspectorJourney.UI
                 if (audioPrevButton == null) audioPrevButton = FindButtonByName(settingsPanel.transform, "Btn_AudioPrev");
                 if (audioNextButton == null) audioNextButton = FindButtonByName(settingsPanel.transform, "Btn_AudioNext");
                 if (audioVolumeText == null) audioVolumeText = FindTextByName(settingsPanel.transform, "Text_AudioValue");
+                if (farGrabPrevButton == null) farGrabPrevButton = FindButtonByName(settingsPanel.transform, "Btn_FarGrabPrev");
+                if (farGrabNextButton == null) farGrabNextButton = FindButtonByName(settingsPanel.transform, "Btn_FarGrabNext");
+                if (farGrabText == null) farGrabText = FindTextByName(settingsPanel.transform, "Text_FarGrabValue");
+            }
+
+            if (confirmQuitPanel != null)
+            {
+                if (btnConfirmQuitYes == null) btnConfirmQuitYes = FindButtonByName(confirmQuitPanel.transform, "Btn_ConfirmQuit");
+                if (btnConfirmQuitCancel == null) btnConfirmQuitCancel = FindButtonByName(confirmQuitPanel.transform, "Btn_ConfirmCancel");
             }
 
             BindClick(btnResume, ResumeGame);
             BindClick(btnGameOptions, OnClickGameOptions);
-            BindClick(btnQuit, OnClickQuitToMainMenu);
+            BindClick(btnQuit, OnRequestQuitToMainMenu);
+            BindClick(btnConfirmQuitYes, OnClickQuitToMainMenu);
+            BindClick(btnConfirmQuitCancel, OnCancelQuitConfirmation);
 
             BindClick(turnPrevButton, OnTurnTypePrev);
             BindClick(turnNextButton, OnTurnTypeNext);
@@ -540,6 +669,8 @@ namespace ProspectorJourney.UI
             BindClick(locomotionNextButton, OnLocomotionTypeNext);
             BindClick(audioPrevButton, OnAudioVolumePrev);
             BindClick(audioNextButton, OnAudioVolumeNext);
+            BindClick(farGrabPrevButton, OnFarGrabPrev);
+            BindClick(farGrabNextButton, OnFarGrabNext);
             BindClick(saveAndExitButton, OnSaveAndExitSettings);
         }
 

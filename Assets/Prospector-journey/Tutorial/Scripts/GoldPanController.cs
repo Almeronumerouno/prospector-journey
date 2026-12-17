@@ -27,6 +27,8 @@ namespace ProspectorJourney.Tutorial
 
         [Header("Configuration")]
         [SerializeField] private GoldPanningConfig config;
+        [Tooltip("When enabled (e.g. in Tutorial scene), panning always reveals a Gold Nugget instead of empty/base ore.")]
+        [SerializeField] private bool guaranteeGoldDrop = false;
 
         [Header("References")]
         [SerializeField] private Transform bowlCenterPoint;
@@ -47,6 +49,7 @@ namespace ProspectorJourney.Tutorial
         [SerializeField] private AudioClip waterEnterClip;
         [SerializeField] private AudioClip spillClip;
         [SerializeField] private AudioClip goldRevealClip;
+        [SerializeField] private AudioClip emptyRevealClip;
         [SerializeField] private AudioClip goldCollectClip;
 
         private XRGrabInteractable m_Grab;
@@ -95,8 +98,14 @@ namespace ProspectorJourney.Tutorial
         public Vector3 BowlWorldCenter => bowlCenterPoint != null ? bowlCenterPoint.position : transform.position;
         public Vector3 BowlUpNormal => bowlCenterPoint != null ? bowlCenterPoint.up : transform.up;
 
+        public event Action OnDirtPoured;
         public event Action<GoldRarityTier> OnGoldRevealed;
+        public event Action<GoldRarityTier> OnGoldCollected;
+        public event Action OnEmptyPanRevealed;
         public event Action OnSandSpilled;
+
+        public bool GuaranteeGoldDrop => guaranteeGoldDrop;
+        public void SetGuaranteedGoldDrop(bool guaranteed) => guaranteeGoldDrop = guaranteed;
 
         private void Awake()
         {
@@ -190,6 +199,7 @@ namespace ProspectorJourney.Tutorial
             if (oneShotAudio != null && pourReceiveClip != null)
                 oneShotAudio.PlayOneShot(pourReceiveClip, 0.75f);
 
+            OnDirtPoured?.Invoke();
             return true;
         }
 
@@ -502,7 +512,6 @@ namespace ProspectorJourney.Tutorial
 
         private void RevealGold()
         {
-            m_State = PanState.GoldRevealed;
             m_SandProgress = 0f;
             m_GoldRevealTimer = 0f;
             StopLoopAudio();
@@ -515,15 +524,43 @@ namespace ProspectorJourney.Tutorial
 
             UpdateDiegeticHint(0f, 0f);
 
-            m_PendingTier = config != null ? config.RollGoldTier() : new GoldRarityTier
-            {
-                size = GoldRaritySize.S,
-                displayName = "Bongkahan Emas Kecil (S)",
-                weight = 1f,
-                scaleMultiplier = 1f,
-                sparkleColor = Color.yellow
-            };
+            if (config != null)
+                m_PendingTier = guaranteeGoldDrop ? config.RollGoldTier() : config.RollPanningDrop();
+            else
+                m_PendingTier = new GoldRarityTier
+                {
+                    materialType = PanningMaterialType.Gold,
+                    size = GoldRaritySize.S,
+                    displayName = "Bongkahan Emas Kecil (S)",
+                    weight = 1f,
+                    scaleMultiplier = 1f,
+                    sparkleColor = Color.yellow
+                };
 
+            if (m_PendingTier.IsEmpty)
+            {
+                m_State = PanState.Empty;
+                ResetMotionTracking();
+                RefreshVisuals();
+
+                if (oneShotAudio != null)
+                {
+                    AudioClip clip = emptyRevealClip != null ? emptyRevealClip : spillClip;
+                    if (clip != null)
+                        oneShotAudio.PlayOneShot(clip, 0.70f);
+                }
+
+                var inv = ProspectorJourney.Room.ProspectorInventory.Instance;
+                if (inv != null)
+                {
+                    inv.ShowToast("Zonk! Tidak ada logam di pasir ini.");
+                }
+
+                OnEmptyPanRevealed?.Invoke();
+                return;
+            }
+
+            m_State = PanState.GoldRevealed;
             SpawnRevealedGoldVisual(m_PendingTier);
 
             if (goldSparkleParticles != null)
@@ -534,7 +571,11 @@ namespace ProspectorJourney.Tutorial
             }
 
             if (oneShotAudio != null && goldRevealClip != null)
-                oneShotAudio.PlayOneShot(goldRevealClip, 0.9f);
+            {
+                float vol = m_PendingTier.materialType == PanningMaterialType.Gold ? 0.95f :
+                            m_PendingTier.materialType == PanningMaterialType.Silver ? 0.85f : 0.72f;
+                oneShotAudio.PlayOneShot(goldRevealClip, vol);
+            }
 
             OnGoldRevealed?.Invoke(m_PendingTier);
         }
@@ -545,7 +586,7 @@ namespace ProspectorJourney.Tutorial
                 Destroy(m_ActiveGoldVisual);
 
             Transform anchor = goldSpawnPoint != null ? goldSpawnPoint : transform;
-            m_ActiveGoldVisual = new GameObject($"RevealedGold_{tier.size}");
+            m_ActiveGoldVisual = new GameObject($"Revealed_{tier.materialType}_{tier.size}");
             m_ActiveGoldVisual.transform.SetParent(anchor, false);
             m_ActiveGoldVisual.transform.localPosition = Vector3.zero;
             m_ActiveGoldVisual.transform.localRotation = Quaternion.Euler(0f, UnityEngine.Random.Range(0f, 360f), 0f);
@@ -581,7 +622,9 @@ namespace ProspectorJourney.Tutorial
             RefreshVisuals();
 
             float flyDur = config != null ? config.goldFlyDuration : 0.65f;
-            GoldCollectFlyEffect.SpawnAndFly(m_PendingTier, startPos, startRot, startScale, flyDur, goldCollectClip);
+            GoldRarityTier collectedTier = m_PendingTier;
+            GoldCollectFlyEffect.SpawnAndFly(collectedTier, startPos, startRot, startScale, flyDur, goldCollectClip);
+            OnGoldCollected?.Invoke(collectedTier);
         }
 
         private void RefreshVisuals()
