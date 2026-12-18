@@ -205,7 +205,7 @@ Transform:
   m_GameObject: {fileID: 2460872101935508231}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -0.2, y: 0.05, z: 0}
+  m_LocalPosition: {x: -0.19, y: 0.09, z: -0.24}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -570,6 +570,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::ProspectorJourney.Tutorial.GoldPanController
   config: {fileID: 11400000, guid: b033c68691f919c448c843e9bba432f4, type: 2}
+  guaranteeGoldDrop: 0
   bowlCenterPoint: {fileID: 7198993096115809905}
   sandMoundTransform: {fileID: 1318003076366682304}
   goldSpawnPoint: {fileID: 6972972479634643081}
@@ -5607,7 +5608,7 @@ Transform:
   m_GameObject: {fileID: 6017418962564572196}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0.2, y: 0.05, z: 0}
+  m_LocalPosition: {x: 0.19, y: 0.09, z: -0.24}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []

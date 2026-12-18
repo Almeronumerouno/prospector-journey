@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Unity.XR.CoreUtils;
 using UnityEngine;
 using UnityEngine.XR.Interaction.Toolkit;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
@@ -62,6 +63,9 @@ namespace ProspectorJourney.Tutorial
         private float m_WaterSplashCooldown = 0f;
 
         // Motion & circular gesture tracking
+        private XROrigin m_XROrigin;
+        private bool m_HasPrevOrigin = false;
+        private Vector3 m_PrevOriginPos;
         private bool m_HasPrevSample = false;
         private Vector3 m_PrevPos;
         private Vector3 m_SmoothedVel;
@@ -78,6 +82,9 @@ namespace ProspectorJourney.Tutorial
         private float m_JerkTimer = 0f;
         private float m_TiltTimer = 0f;
         private float m_PourGraceTimer = 0f;
+        private float m_TeleportGraceTimer = 0f;
+
+        private const float TeleportOriginJumpSqrThreshold = 0.35f * 0.35f;
 
         // Revealed gold runtime tracking
         private GameObject m_ActiveGoldVisual;
@@ -145,6 +152,8 @@ namespace ProspectorJourney.Tutorial
         {
             if (!s_ActivePans.Contains(this))
                 s_ActivePans.Add(this);
+            if (m_XROrigin == null)
+                m_XROrigin = FindFirstObjectByType<XROrigin>();
             IgnorePlayerBodyCollisions();
             ResetMotionTracking();
             RefreshVisuals();
@@ -172,6 +181,7 @@ namespace ProspectorJourney.Tutorial
 
             m_IsInWater = false;
             m_PrevInWater = false;
+            m_TeleportGraceTimer = 0f;
             StopLoopAudio();
             if (washParticles != null && washParticles.isPlaying)
                 washParticles.Stop(true, ParticleSystemStopBehavior.StopEmitting);
@@ -214,6 +224,7 @@ namespace ProspectorJourney.Tutorial
             m_SandProgress = 0f;
             m_IsInWater = false;
             m_PrevInWater = false;
+            m_TeleportGraceTimer = 0f;
             ResetMotionTracking();
             StopLoopAudio();
             RefreshVisuals();
@@ -221,6 +232,7 @@ namespace ProspectorJourney.Tutorial
 
         private void ResetMotionTracking()
         {
+            m_HasPrevOrigin = false;
             m_HasPrevSample = false;
             m_SmoothedVel = Vector3.zero;
             m_PrevSmoothedVel = Vector3.zero;
@@ -241,6 +253,32 @@ namespace ProspectorJourney.Tutorial
             if (fdt <= 0.0001f)
                 return;
 
+            if (m_XROrigin == null)
+                m_XROrigin = FindFirstObjectByType<XROrigin>();
+
+            bool isHeld = m_Grab != null && m_Grab.isSelected;
+            Vector3 originDelta = Vector3.zero;
+            if (m_XROrigin != null)
+            {
+                Vector3 curOriginPos = m_XROrigin.transform.position;
+                if (m_HasPrevOrigin)
+                {
+                    originDelta = curOriginPos - m_PrevOriginPos;
+                    if (isHeld && originDelta.sqrMagnitude >= TeleportOriginJumpSqrThreshold)
+                    {
+                        ResetMotionTracking();
+                        m_PrevOriginPos = curOriginPos;
+                        m_HasPrevOrigin = true;
+                        m_PrevPos = BowlWorldCenter;
+                        m_HasPrevSample = true;
+                        m_TeleportGraceTimer = 0.25f;
+                        return;
+                    }
+                }
+                m_PrevOriginPos = curOriginPos;
+                m_HasPrevOrigin = true;
+            }
+
             Vector3 curPos = BowlWorldCenter;
             if (!m_HasPrevSample)
             {
@@ -252,8 +290,12 @@ namespace ProspectorJourney.Tutorial
                 return;
             }
 
-            Vector3 rawVel = (curPos - m_PrevPos) / fdt;
+            Vector3 panDelta = curPos - m_PrevPos;
             m_PrevPos = curPos;
+            if (isHeld && m_XROrigin != null)
+                panDelta -= originDelta;
+
+            Vector3 rawVel = panDelta / fdt;
 
             float velAlpha = 1f - Mathf.Exp(-fdt / 0.08f);
             m_SmoothedVel = Vector3.Lerp(m_SmoothedVel, rawVel, velAlpha);
@@ -271,6 +313,7 @@ namespace ProspectorJourney.Tutorial
             if (dt <= 0.0001f) return;
 
             if (m_WaterSplashCooldown > 0f) m_WaterSplashCooldown -= dt;
+            if (m_TeleportGraceTimer > 0f) m_TeleportGraceTimer = Mathf.Max(0f, m_TeleportGraceTimer - dt);
 
             UpdateWaterOverlap();
 
@@ -333,9 +376,11 @@ namespace ProspectorJourney.Tutorial
             float maxTilt = config != null ? config.maxAllowedTiltAngle : 48.0f;
             float tiltGrace = config != null ? config.tiltGraceTime : 0.14f;
 
+            bool inGrace = m_PourGraceTimer > 0f || m_TeleportGraceTimer > 0f;
+
             // Tilt check can run independently of prior velocity sample
             float tiltAngle = Vector3.Angle(BowlUpNormal, Vector3.up);
-            if (m_PourGraceTimer <= 0f && tiltAngle > maxTilt)
+            if (!inGrace && tiltAngle > maxTilt)
             {
                 m_TiltTimer += dt;
                 if (m_TiltTimer >= tiltGrace)
@@ -358,7 +403,7 @@ namespace ProspectorJourney.Tutorial
             float speed3D = m_SmoothedVel.magnitude;
             float accelMag = m_SmoothedAccelVec.magnitude;
 
-            if (m_PourGraceTimer <= 0f)
+            if (!inGrace)
             {
                 if (speed3D > maxSpeed)
                 {
@@ -525,7 +570,22 @@ namespace ProspectorJourney.Tutorial
             UpdateDiegeticHint(0f, 0f);
 
             if (config != null)
-                m_PendingTier = guaranteeGoldDrop ? config.RollGoldTier() : config.RollPanningDrop();
+            {
+                bool configAllowsGold = true;
+                if (config.materialDrops != null && config.materialDrops.Length > 0)
+                {
+                    configAllowsGold = false;
+                    for (int i = 0; i < config.materialDrops.Length; i++)
+                    {
+                        if (config.materialDrops[i].materialType == PanningMaterialType.Gold && config.materialDrops[i].weight > 0f)
+                        {
+                            configAllowsGold = true;
+                            break;
+                        }
+                    }
+                }
+                m_PendingTier = (guaranteeGoldDrop && configAllowsGold) ? config.RollGoldTier() : config.RollPanningDrop();
+            }
             else
                 m_PendingTier = new GoldRarityTier
                 {

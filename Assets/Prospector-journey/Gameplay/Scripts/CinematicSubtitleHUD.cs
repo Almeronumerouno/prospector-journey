@@ -93,9 +93,16 @@ namespace ProspectorJourney.Gameplay
                 AttachToMainCamera();
             }
 
-            if (m_IsVisible && m_HideAtUnscaledTime > 0f && Time.unscaledTime >= m_HideAtUnscaledTime)
+            if (m_IsVisible && m_HideAtUnscaledTime > 0f)
             {
-                HideInternal();
+                if (ProspectorJourney.UI.PauseMenuController.IsGamePaused)
+                {
+                    m_HideAtUnscaledTime += Time.unscaledDeltaTime;
+                }
+                else if (Time.unscaledTime >= m_HideAtUnscaledTime)
+                {
+                    HideInternal();
+                }
             }
         }
 

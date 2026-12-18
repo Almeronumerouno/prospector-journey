@@ -545,7 +545,7 @@ namespace ProspectorJourney.UI.Editor
             GameObject canvasObj = new GameObject("PickupInfo_Canvas", typeof(RectTransform));
             canvasObj.transform.SetParent(root.transform, false);
             RectTransform canvasRT = canvasObj.GetComponent<RectTransform>();
-            canvasRT.sizeDelta = new Vector2(520f, 200f);
+            canvasRT.sizeDelta = new Vector2(600f, 210f);
             canvasRT.localScale = Vector3.one * 0.00085f;
 
             Canvas canvas = canvasObj.AddComponent<Canvas>();
@@ -578,15 +578,19 @@ namespace ProspectorJourney.UI.Editor
             titleRT.anchorMax = new Vector2(0.5f, 1f);
             titleRT.pivot = new Vector2(0.5f, 1f);
             titleRT.anchoredPosition = new Vector2(0f, -16f);
-            titleRT.sizeDelta = new Vector2(480f, 54f);
+            titleRT.sizeDelta = new Vector2(560f, 54f);
             TextMeshProUGUI titleTMP = titleObj.AddComponent<TextMeshProUGUI>();
             titleTMP.font = font;
             titleTMP.text = "GOLD BAR";
             titleTMP.fontSize = 42f;
+            titleTMP.enableAutoSizing = true;
+            titleTMP.fontSizeMin = 24f;
+            titleTMP.fontSizeMax = 42f;
             titleTMP.fontStyle = FontStyles.Bold;
             titleTMP.color = ColorTitleGold;
             titleTMP.alignment = TextAlignmentOptions.Center;
             titleTMP.characterSpacing = 2f;
+            titleTMP.overflowMode = TextOverflowModes.Ellipsis;
             titleTMP.raycastTarget = false;
 
             // Mode Status Badge
@@ -597,7 +601,7 @@ namespace ProspectorJourney.UI.Editor
             badgeRT.anchorMax = new Vector2(0.5f, 0.5f);
             badgeRT.pivot = new Vector2(0.5f, 0.5f);
             badgeRT.anchoredPosition = new Vector2(0f, -4f);
-            badgeRT.sizeDelta = new Vector2(400f, 48f);
+            badgeRT.sizeDelta = new Vector2(490f, 50f);
             Image badgeImg = badgeObj.GetComponent<Image>();
             badgeImg.color = new Color(0.11f, 0.44f, 0.50f, 1.0f);
             badgeImg.raycastTarget = false;
@@ -607,15 +611,21 @@ namespace ProspectorJourney.UI.Editor
             RectTransform badgeLblRT = badgeLblObj.GetComponent<RectTransform>();
             badgeLblRT.anchorMin = Vector2.zero;
             badgeLblRT.anchorMax = Vector2.one;
-            badgeLblRT.sizeDelta = Vector2.zero;
+            badgeLblRT.offsetMin = new Vector2(12f, 0f);
+            badgeLblRT.offsetMax = new Vector2(-12f, 0f);
             TextMeshProUGUI badgeTMP = badgeLblObj.AddComponent<TextMeshProUGUI>();
             badgeTMP.font = font;
             badgeTMP.text = "NEAR & FAR GRAB";
             badgeTMP.fontSize = 28f;
+            badgeTMP.enableAutoSizing = true;
+            badgeTMP.fontSizeMin = 18f;
+            badgeTMP.fontSizeMax = 28f;
             badgeTMP.fontStyle = FontStyles.Bold;
             badgeTMP.color = new Color(0.98f, 0.98f, 0.96f, 1.0f);
             badgeTMP.alignment = TextAlignmentOptions.Center;
             badgeTMP.characterSpacing = 1.5f;
+            badgeTMP.textWrappingMode = TextWrappingModes.NoWrap;
+            badgeTMP.overflowMode = TextOverflowModes.Ellipsis;
             badgeTMP.raycastTarget = false;
 
             // Hint Subtitle
@@ -626,13 +636,18 @@ namespace ProspectorJourney.UI.Editor
             hintRT.anchorMax = new Vector2(0.5f, 0f);
             hintRT.pivot = new Vector2(0.5f, 0f);
             hintRT.anchoredPosition = new Vector2(0f, 18f);
-            hintRT.sizeDelta = new Vector2(480f, 40f);
+            hintRT.sizeDelta = new Vector2(560f, 44f);
             TextMeshProUGUI hintTMP = hintObj.AddComponent<TextMeshProUGUI>();
             hintTMP.font = font;
             hintTMP.text = "L: Auto-Snap  |  R: Far Attach";
             hintTMP.fontSize = 24f;
+            hintTMP.enableAutoSizing = true;
+            hintTMP.fontSizeMin = 16f;
+            hintTMP.fontSizeMax = 24f;
             hintTMP.color = new Color(0.92f, 0.94f, 0.95f, 0.96f);
             hintTMP.alignment = TextAlignmentOptions.Center;
+            hintTMP.textWrappingMode = TextWrappingModes.NoWrap;
+            hintTMP.overflowMode = TextOverflowModes.Ellipsis;
             hintTMP.raycastTarget = false;
 
             SerializedObject soInfo = new SerializedObject(ctrl);

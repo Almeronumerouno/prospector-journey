@@ -71,6 +71,12 @@ namespace ProspectorJourney.UI
         [SerializeField] private float followSpeed = 4.0f;
         [SerializeField] private float heightSpeed = 3.5f;
 
+        [Header("Obstacle Avoidance & Comfort")]
+        [SerializeField] private bool enableObstacleAvoidance = true;
+        [SerializeField] private float obstacleBuffer = 0.22f;
+        [SerializeField] private float minFollowDistance = 0.65f;
+        [SerializeField, Range(0.5f, 1.2f)] private float comfortScaleFactor = 0.84f;
+
         [Header("Audio SFX")]
         [SerializeField] private AudioSource audioSource;
         [SerializeField] private AudioClip hoverClip;
@@ -93,6 +99,7 @@ namespace ProspectorJourney.UI
         private Vector3 m_CanvasBaseScale = Vector3.one * 0.00165f;
         private CanvasGroup m_PauseCanvasGroup;
         private CanvasGroup m_ConfirmCanvasGroup;
+        private float m_CurrentEffectiveDist = 1.35f;
 
         public bool IsConfirmQuitOpen => confirmQuitPanel != null && confirmQuitPanel.activeSelf;
 
@@ -173,12 +180,16 @@ namespace ProspectorJourney.UI
         private void CheckPauseInput()
         {
             bool toggleRequested = false;
+            bool escPressed = false;
+            bool pPressed = false;
 
             // 1. Keyboard Input: Escape or P
             var kb = Keyboard.current;
             if (kb != null)
             {
-                if (kb.escapeKey.wasPressedThisFrame || kb.pKey.wasPressedThisFrame)
+                escPressed = kb.escapeKey.wasPressedThisFrame;
+                pPressed = kb.pKey.wasPressedThisFrame;
+                if (escPressed || pPressed)
                 {
                     toggleRequested = true;
                 }
@@ -202,6 +213,17 @@ namespace ProspectorJourney.UI
             {
                 if (!IsGamePaused)
                 {
+                    if (escPressed && !pPressed)
+                    {
+                        var shopUI = FindFirstObjectByType<ProspectorJourney.Gameplay.GoldBuyerShopCounterUI>();
+                        if (shopUI != null && (shopUI.IsTradeOpen || shopUI.ClosedTradeThisFrame))
+                        {
+                            if (shopUI.IsTradeOpen)
+                                shopUI.CloseTradeMenu();
+                            return;
+                        }
+                    }
+
                     PauseGame();
                 }
                 else
@@ -249,7 +271,7 @@ namespace ProspectorJourney.UI
             if (pauseMenuCanvas != null)
             {
                 pauseMenuCanvas.SetActive(true);
-                AnimatePanelIn(pauseMenuCanvas.transform, m_PauseCanvasGroup, m_CanvasBaseScale);
+                AnimatePanelIn(pauseMenuCanvas.transform, m_PauseCanvasGroup, GetTargetCanvasScale(m_CurrentEffectiveDist));
             }
 
             PlayClickSound();
@@ -391,14 +413,18 @@ namespace ProspectorJourney.UI
             Time.timeScale = 1.0f;
             Debug.Log($"[PauseMenuController] Quitting to Main Menu: {mainMenuScene}");
 
-            // Reset simulated input devices and simulator tracking state before transitioning
-            ProspectorJourney.Room.VRSimulatorSceneBinder.ResetSimulatedInputDevices();
-            var sim = FindAnyObjectByType<UnityEngine.XR.Interaction.Toolkit.Inputs.Simulation.XRInteractionSimulator>();
-            if (sim != null)
+            // Reset simulated input devices and simulator tracking state before transitioning when running in editor simulation
+            if (!ProspectorJourney.Room.PlayerBodyCollision.IsRealVRDeviceActive())
             {
-                ProspectorJourney.Room.VRSimulatorSceneBinder.ResetSimulatorTrackingStates(sim);
+                ProspectorJourney.Room.VRSimulatorSceneBinder.ResetSimulatedInputDevices();
+                var sim = FindAnyObjectByType<UnityEngine.XR.Interaction.Toolkit.Inputs.Simulation.XRInteractionSimulator>();
+                if (sim != null)
+                {
+                    ProspectorJourney.Room.VRSimulatorSceneBinder.ResetSimulatorTrackingStates(sim);
+                }
             }
 
+            ProspectorJourney.Gameplay.GameplayBgmPlayer.StopAndDestroy();
             SceneManager.LoadSceneAsync(mainMenuScene);
         }
 
@@ -508,9 +534,9 @@ namespace ProspectorJourney.UI
             currentTurnType = (TurnTypeOption)PlayerPrefs.GetInt("VR_TurnType", PlayerPrefs.GetInt("VR_SnapTurn", 1) == 1 ? 0 : 1);
             currentLocomotionType = (LocomotionTypeOption)PlayerPrefs.GetInt("VR_LocomotionType", 1);
             float vol = Mathf.Clamp01(PlayerPrefs.GetFloat("Audio_Volume", 1f));
-            currentAudioPercent = Mathf.Clamp(Mathf.RoundToInt(vol * 10f) * 10, 0, 100);
+            currentAudioPercent = Mathf.Clamp(Mathf.RoundToInt(vol * 100f), 0, 100);
             currentFarGrabEnabled = VRSettingsApplier.IsFarGrabEnabled;
-            AudioListener.volume = currentAudioPercent / 100f;
+            AudioListener.volume = vol;
             UpdateOptionsUI();
         }
         #endregion
@@ -550,13 +576,59 @@ namespace ProspectorJourney.UI
             camFwd.y = 0f;
             currentHorizontalFacing = camFwd.sqrMagnitude > 0.001f ? camFwd.normalized : Vector3.forward;
 
-            Vector3 snapPos = targetCamera.position + currentHorizontalFacing * followDistance;
-            snapPos.y = targetCamera.position.y + heightOffset;
+            m_CurrentEffectiveDist = ComputeEffectiveDistance(targetCamera.position, currentHorizontalFacing);
+            float comfortHeight = Mathf.Max(heightOffset, 0.08f);
+
+            Vector3 snapPos = targetCamera.position + currentHorizontalFacing * m_CurrentEffectiveDist;
+            snapPos.y = targetCamera.position.y + comfortHeight;
             transform.position = snapPos;
             transform.rotation = Quaternion.LookRotation(currentHorizontalFacing, Vector3.up);
+            if (pauseMenuCanvas != null)
+            {
+                pauseMenuCanvas.transform.localScale = GetTargetCanvasScale(m_CurrentEffectiveDist);
+            }
             lastPosition = snapPos;
             isCatchingUp = false;
             IsMenuMoving = false;
+        }
+
+        private float ComputeEffectiveDistance(Vector3 camPos, Vector3 forwardDir)
+        {
+            if (!enableObstacleAvoidance)
+                return followDistance;
+
+            int obstacleMask = ~LayerMask.GetMask("UI", "Ignore Raycast");
+            Transform rigRoot = targetCamera != null ? targetCamera.root : null;
+            Vector3 castOrigin = camPos + Vector3.down * 0.12f;
+            RaycastHit[] hits = Physics.SphereCastAll(castOrigin, 0.22f, forwardDir, followDistance, obstacleMask, QueryTriggerInteraction.Ignore);
+            float nearestHit = float.MaxValue;
+
+            for (int i = 0; i < hits.Length; i++)
+            {
+                var h = hits[i];
+                if (h.collider == null) continue;
+                if (rigRoot != null && h.collider.transform.IsChildOf(rigRoot)) continue;
+                if (h.collider.transform.IsChildOf(transform)) continue;
+
+                var grab = h.collider.GetComponentInParent<UnityEngine.XR.Interaction.Toolkit.Interactables.XRGrabInteractable>();
+                if (grab != null && grab.isSelected) continue;
+
+                if (h.distance > 0.05f && h.distance < nearestHit)
+                    nearestHit = h.distance;
+            }
+
+            if (nearestHit < float.MaxValue)
+            {
+                return Mathf.Clamp(nearestHit - obstacleBuffer, minFollowDistance, followDistance);
+            }
+
+            return followDistance;
+        }
+
+        private Vector3 GetTargetCanvasScale(float effectiveDist)
+        {
+            float distRatio = followDistance > 0.1f ? Mathf.Clamp(effectiveDist / followDistance, 0.45f, 1f) : 1f;
+            return m_CanvasBaseScale * (comfortScaleFactor * distRatio);
         }
 
         private void LateUpdate()
@@ -597,13 +669,22 @@ namespace ProspectorJourney.UI
                 currentHorizontalFacing = Vector3.Slerp(currentHorizontalFacing, camFwd, followSpeed * dt).normalized;
             }
 
-            Vector3 targetPos = camPos + currentHorizontalFacing * followDistance;
-            float desiredY = camPos.y + heightOffset;
+            float targetEffectiveDist = ComputeEffectiveDistance(camPos, currentHorizontalFacing);
+            m_CurrentEffectiveDist = Mathf.Lerp(m_CurrentEffectiveDist, targetEffectiveDist, followSpeed * dt);
+            float comfortHeight = Mathf.Max(heightOffset, 0.08f);
+
+            Vector3 targetPos = camPos + currentHorizontalFacing * m_CurrentEffectiveDist;
+            float desiredY = camPos.y + comfortHeight;
             float newY = Mathf.Lerp(transform.position.y, desiredY, heightSpeed * dt);
             targetPos.y = newY;
 
             transform.position = Vector3.Lerp(transform.position, targetPos, followSpeed * dt);
             transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(currentHorizontalFacing, Vector3.up), followSpeed * dt);
+
+            if (pauseMenuCanvas != null && !DOTween.IsTweening(pauseMenuCanvas.transform))
+            {
+                pauseMenuCanvas.transform.localScale = GetTargetCanvasScale(m_CurrentEffectiveDist);
+            }
 
             float moveDelta = (transform.position - lastPosition).sqrMagnitude;
             lastPosition = transform.position;

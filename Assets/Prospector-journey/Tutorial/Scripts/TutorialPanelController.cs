@@ -49,7 +49,7 @@ namespace ProspectorJourney.Tutorial
             new TutorialStep
             {
                 title = "1. SCOOP PAYDIRT AT THE SHORE",
-                body = "Take your Shovel and Gold Pan from your bag [I]/[B], or grab the spare set at the wooden pier ahead.\n\nScoop gravel along the pond edge, then tilt the shovel over your pan to pour dirt inside."
+                body = "Take your Shovel and Gold Pan from your bag [B]/[Tab], or grab the spare set at the wooden pier ahead.\n\nScoop gravel along the pond edge, then tilt the shovel over your pan to pour dirt inside."
             },
             new TutorialStep
             {
@@ -71,6 +71,7 @@ namespace ProspectorJourney.Tutorial
 
         private void Awake()
         {
+            SanitizeSteps();
             BindCanvasCamera();
             BindButtons();
 
@@ -81,6 +82,24 @@ namespace ProspectorJourney.Tutorial
             }
             audioSource.playOnAwake = false;
             audioSource.spatialBlend = 0f;
+        }
+
+        private void SanitizeSteps()
+        {
+            if (steps == null) return;
+            for (int i = 0; i < steps.Count; i++)
+            {
+                TutorialStep s = steps[i];
+                if (!string.IsNullOrEmpty(s.body))
+                {
+                    s.body = s.body
+                        .Replace("[I]/[B]", "[B]/[Tab]")
+                        .Replace("[I] / [B]", "[B] / [Tab]")
+                        .Replace("[□]/[B]", "[B]/[Tab]")
+                        .Replace("□", string.Empty);
+                    steps[i] = s;
+                }
+            }
         }
 
         private void Start()

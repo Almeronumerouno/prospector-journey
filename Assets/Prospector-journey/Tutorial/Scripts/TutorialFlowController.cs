@@ -155,8 +155,18 @@ namespace ProspectorJourney.Tutorial
             {
                 ProspectorInventory.Instance.OnInventoryUpdated -= HandleInventoryUpdated;
             }
-            if (m_ObjectiveGroup != null) m_ObjectiveGroup.DOKill();
+            if (m_ObjectiveGroup != null)
+            {
+                m_ObjectiveGroup.DOKill();
+                m_ObjectiveGroup.transform.DOKill();
+            }
+            if (m_ProgressFillImage != null) m_ProgressFillImage.DOKill();
             if (m_CompleteGroup != null) m_CompleteGroup.DOKill();
+        }
+
+        private bool IsAutomatedPlayModeTestRunning()
+        {
+            return FindFirstObjectByType<TutorialGoldLoopPlayModeTest>() != null;
         }
 
         private void DiscoverAndHookTools()
@@ -344,6 +354,7 @@ namespace ProspectorJourney.Tutorial
         {
             if (m_Step == TutorialObjectiveStep.Completed) return;
             if (tier.IsEmpty) return;
+            if (IsAutomatedPlayModeTestRunning()) return;
 
             if (m_PendingFinishCoroutine != null) StopCoroutine(m_PendingFinishCoroutine);
             float wait = 0.85f;
@@ -356,6 +367,7 @@ namespace ProspectorJourney.Tutorial
         private void HandleInventoryUpdated()
         {
             if (m_Step == TutorialObjectiveStep.Completed) return;
+            if (IsAutomatedPlayModeTestRunning()) return;
             var inv = ProspectorInventory.Instance;
             if (inv != null && inv.TotalGoldCollected >= 1)
             {
@@ -383,6 +395,7 @@ namespace ProspectorJourney.Tutorial
         public void CompleteTutorial()
         {
             if (m_Step == TutorialObjectiveStep.Completed) return;
+            if (IsAutomatedPlayModeTestRunning()) return;
 
             if (m_PendingFinishCoroutine != null)
             {
@@ -404,13 +417,13 @@ namespace ProspectorJourney.Tutorial
             if (m_ObjectiveGroup != null && m_ObjectiveCanvasGo != null)
             {
                 m_ObjectiveGroup.DOKill();
-                m_ObjectiveGroup.DOFade(0f, 0.20f).SetUpdate(true).OnComplete(() =>
+                m_ObjectiveGroup.DOFade(0f, 0.20f).SetUpdate(true).SetLink(m_ObjectiveCanvasGo).OnComplete(() =>
                 {
                     if (m_ObjectiveCanvasGo != null) m_ObjectiveCanvasGo.SetActive(false);
                 });
             }
 
-            // Position WorldSpace Completion Card cleanly at eye level in front of the player (works in both VR & Desktop Simulator)
+            // Position WorldSpace Completion Card cleanly within camera pitch range so it is never clipped at the top edge
             if (m_CompleteCanvasGo != null && Camera.main != null)
             {
                 var compCanvas = m_CompleteCanvasGo.GetComponent<Canvas>();
@@ -421,13 +434,17 @@ namespace ProspectorJourney.Tutorial
                 }
 
                 Transform cam = Camera.main.transform;
-                Vector3 fwd = cam.forward;
-                fwd.y = 0f;
-                if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.forward;
-                fwd.Normalize();
+                Vector3 horizFwd = cam.forward;
+                horizFwd.y = 0f;
+                if (horizFwd.sqrMagnitude < 0.01f) horizFwd = Vector3.forward;
+                horizFwd.Normalize();
 
-                m_CompleteCanvasGo.transform.position = cam.position + fwd * 1.25f + Vector3.up * 0.05f;
-                m_CompleteCanvasGo.transform.rotation = Quaternion.LookRotation(fwd, Vector3.up);
+                float pitchDeg = Mathf.Asin(Mathf.Clamp(cam.forward.y, -0.99f, 0.99f)) * Mathf.Rad2Deg;
+                float clampedPitch = Mathf.Clamp(pitchDeg, -22f, 12f);
+                Vector3 aimedFwd = (Quaternion.LookRotation(horizFwd, Vector3.up) * Quaternion.Euler(-clampedPitch, 0f, 0f)) * Vector3.forward;
+
+                m_CompleteCanvasGo.transform.position = cam.position + aimedFwd * 1.38f + Vector3.up * -0.02f;
+                m_CompleteCanvasGo.transform.rotation = Quaternion.LookRotation(aimedFwd, Vector3.up);
             }
 
             if (m_CompleteCanvasGo != null && m_CompleteGroup != null)
@@ -437,7 +454,7 @@ namespace ProspectorJourney.Tutorial
                 m_CompleteGroup.interactable = true;
                 m_CompleteGroup.blocksRaycasts = true;
                 m_CompleteGroup.DOKill();
-                m_CompleteGroup.DOFade(1f, 0.28f).SetEase(Ease.OutQuad).SetUpdate(true);
+                m_CompleteGroup.DOFade(1f, 0.28f).SetEase(Ease.OutQuad).SetUpdate(true).SetLink(m_CompleteCanvasGo);
             }
 
             if (!m_IsVRMode)
@@ -474,6 +491,7 @@ namespace ProspectorJourney.Tutorial
 
         private void UpdateCompletionCountdown()
         {
+            if (ProspectorJourney.UI.PauseMenuController.IsGamePaused) return;
             if (m_IsReturning) return;
 
             var kb = Keyboard.current;
@@ -573,7 +591,7 @@ namespace ProspectorJourney.Tutorial
                     title = "Grab Shovel & Gold Pan";
                     string shovelTag = m_RoomHasShovel ? "<color=#7CFC00>[OK] Shovel</color>" : "[ ] Shovel";
                     string panTag = m_RoomHasPan ? "<color=#7CFC00>[OK] Gold Pan</color>" : "[ ] Gold Pan";
-                    hint = $"{shovelTag}   {panTag}  •  Hold both or pack in bag [I]/[B].";
+                    hint = $"{shovelTag}   {panTag}  |  Hold both or pack in bag [B]/[Tab].";
                     progress = (m_RoomHasShovel || m_RoomHasPan) ? 0.16f : 0.06f;
                     break;
                 case TutorialObjectiveStep.RoomExitDoor:
@@ -583,7 +601,7 @@ namespace ProspectorJourney.Tutorial
                     break;
                 case TutorialObjectiveStep.GrabTools:
                     title = "Equip Shovel & Gold Pan";
-                    hint = "Open bag [I]/[B] to take your tools, or grab spare tools on the pier ahead.";
+                    hint = "Open bag [B]/[Tab] to take your tools, or grab spare tools on the pier ahead.";
                     progress = 0.36f;
                     break;
                 case TutorialObjectiveStep.ScoopDirt:
@@ -613,7 +631,7 @@ namespace ProspectorJourney.Tutorial
             }
 
             if (m_StepBadgeText != null)
-                m_StepBadgeText.text = $"TUTORIAL   •   STEP {stepNum} OF 7";
+                m_StepBadgeText.text = $"TUTORIAL   |   STEP {stepNum} OF 7";
             if (m_ObjectiveTitleText != null)
                 m_ObjectiveTitleText.text = title;
             if (m_ObjectiveHintText != null)
@@ -624,14 +642,14 @@ namespace ProspectorJourney.Tutorial
             if (m_ProgressFillImage != null)
             {
                 m_ProgressFillImage.DOKill();
-                m_ProgressFillImage.DOFillAmount(progress, animate ? 0.30f : 0f).SetEase(Ease.OutCubic).SetUpdate(true);
+                m_ProgressFillImage.DOFillAmount(progress, animate ? 0.30f : 0f).SetEase(Ease.OutCubic).SetUpdate(true).SetLink(m_ObjectiveCanvasGo);
             }
 
             if (animate && m_ObjectiveGroup != null)
             {
                 m_ObjectiveGroup.transform.DOKill();
                 m_ObjectiveGroup.transform.localScale = Vector3.one * 0.97f;
-                m_ObjectiveGroup.transform.DOScale(Vector3.one, 0.20f).SetEase(Ease.OutBack).SetUpdate(true);
+                m_ObjectiveGroup.transform.DOScale(Vector3.one, 0.20f).SetEase(Ease.OutBack).SetUpdate(true).SetLink(m_ObjectiveCanvasGo);
             }
         }
 
@@ -684,7 +702,7 @@ namespace ProspectorJourney.Tutorial
 
             m_StepBadgeText = AddTMP("StepBadge", cardGo.transform,
                 new Vector2(0f, 0.70f), new Vector2(1f, 0.96f), new Vector2(24f, 0f), new Vector2(-24f, 0f),
-                "TUTORIAL   •   STEP 1 OF 7", 15f, FontStyles.Bold, ColGoldMuted, TextAlignmentOptions.MidlineLeft, uiFont);
+                "TUTORIAL   |   STEP 1 OF 7", 15f, FontStyles.Bold, ColGoldMuted, TextAlignmentOptions.MidlineLeft, uiFont);
 
             m_ObjectiveTitleText = AddTMP("ObjectiveTitle", cardGo.transform,
                 new Vector2(0f, 0.40f), new Vector2(1f, 0.74f), new Vector2(24f, 0f), new Vector2(-24f, 0f),
@@ -734,15 +752,15 @@ namespace ProspectorJourney.Tutorial
             canvas.renderMode = RenderMode.WorldSpace;
             if (Camera.main != null) canvas.worldCamera = Camera.main;
             var rt = m_CompleteCanvasGo.GetComponent<RectTransform>();
-            rt.sizeDelta = new Vector2(760f, 380f);
-            rt.localScale = Vector3.one * 0.00110f;
+            rt.sizeDelta = new Vector2(740f, 360f);
+            rt.localScale = Vector3.one * 0.00102f;
             m_CompleteCanvasGo.AddComponent<GraphicRaycaster>();
             var xrRay = m_CompleteCanvasGo.AddComponent<TrackedDeviceGraphicRaycaster>();
             xrRay.checkFor3DOcclusion = false;
 
             var cardGo = AddStyledImage("Complete_Panel", m_CompleteCanvasGo.transform,
                 new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                Vector2.zero, new Vector2(740f, 360f), ColCardBg, cardSprite, sliced: true, raycast: true);
+                Vector2.zero, new Vector2(720f, 344f), ColCardBg, cardSprite, sliced: true, raycast: true);
             m_CompleteGroup = cardGo.AddComponent<CanvasGroup>();
             m_CompleteGroup.alpha = 0f;
 

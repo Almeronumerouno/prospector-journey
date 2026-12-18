@@ -144,7 +144,6 @@ namespace ProspectorJourney.Room
 
             ConfigureCharacterController();
             EnsureFurnitureColliders();
-            IgnoreGrabbableAndTeleportCollisions();
         }
 
         private void Start()
@@ -179,6 +178,11 @@ namespace ProspectorJourney.Room
                 return m_TrackedPoseDriver.positionInput.action.ReadValue<Vector3>();
             }
             return m_CameraTransform != null ? m_CameraTransform.localPosition : Vector3.zero;
+        }
+
+        public void ResetVerticalVelocity()
+        {
+            m_VerticalVelocity = 0f;
         }
 
         public void SyncAfterSpawnReset()
@@ -433,22 +437,7 @@ namespace ProspectorJourney.Room
                 }
             }
 
-            // Ignore flat ground/foliage decals (Grass, Flowers, Mushroom, Branch) in Environment2 so player never snags
-            var env2 = GameObject.Find("Environment2");
-            if (env2 != null)
-            {
-                var foliageColliders = env2.GetComponentsInChildren<Collider>(true);
-                foreach (var col in foliageColliders)
-                {
-                    if (col == null || col == m_CharacterController) continue;
-                    if (IsFoliageDecal(col.gameObject.name) || (col.transform.parent != null && IsFoliageDecal(col.transform.parent.name)))
-                    {
-                        Physics.IgnoreCollision(m_CharacterController, col, true);
-                    }
-                }
-            }
-
-            // Global foliage collider ignore pass
+            // Global foliage collider ignore pass (covers Environment2 and all other scenes)
             var allColliders = FindObjectsByType<Collider>(FindObjectsInactive.Include, FindObjectsSortMode.None);
             foreach (var col in allColliders)
             {

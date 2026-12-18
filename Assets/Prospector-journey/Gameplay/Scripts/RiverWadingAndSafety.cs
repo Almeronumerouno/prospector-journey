@@ -1,5 +1,6 @@
 using Unity.XR.CoreUtils;
 using UnityEngine;
+using ProspectorJourney.Room;
 using ProspectorJourney.Tutorial;
 
 namespace ProspectorJourney.Gameplay
@@ -29,6 +30,7 @@ namespace ProspectorJourney.Gameplay
 
         private XROrigin m_Origin;
         private CharacterController m_Controller;
+        private PlayerBodyCollision m_BodyCollision;
         private Vector3 m_LastPlanarPos;
         private bool m_HasLastPos;
         private bool m_WasInWater;
@@ -52,8 +54,13 @@ namespace ProspectorJourney.Gameplay
         {
             if (m_Origin == null)
                 m_Origin = FindFirstObjectByType<XROrigin>();
-            if (m_Origin != null && m_Controller == null)
-                m_Controller = m_Origin.GetComponent<CharacterController>();
+            if (m_Origin != null)
+            {
+                if (m_Controller == null)
+                    m_Controller = m_Origin.GetComponent<CharacterController>();
+                if (m_BodyCollision == null)
+                    m_BodyCollision = m_Origin.GetComponent<PlayerBodyCollision>();
+            }
         }
 
         private void Update()
@@ -84,19 +91,24 @@ namespace ProspectorJourney.Gameplay
 
             Vector3 planarNow = new Vector3(footPos.x, 0f, footPos.z);
             float planarDist = 0f;
+            bool isTeleportJump = false;
             if (m_HasLastPos)
+            {
                 planarDist = Vector3.Distance(planarNow, m_LastPlanarPos);
+                if (planarDist >= 1.5f)
+                    isTeleportJump = true;
+            }
             m_LastPlanarPos = planarNow;
             m_HasLastPos = true;
 
-            float planarSpeed = planarDist / dt;
+            float planarSpeed = isTeleportJump ? 0f : (planarDist / dt);
 
             if (inWater && !m_WasInWater)
             {
                 PlayWaterEntry(0.38f, Random.Range(0.95f, 1.05f));
                 m_WaterStepAccum = 0f;
             }
-            else if (inWater && planarDist > 0.001f && planarDist < 1.5f)
+            else if (inWater && !isTeleportJump && planarDist > 0.001f)
             {
                 m_WaterStepAccum += planarDist;
                 if (m_WaterStepAccum >= stepDistanceInWater)
@@ -110,7 +122,10 @@ namespace ProspectorJourney.Gameplay
                 m_WaterStepAccum = 0f;
             }
 
-            UpdateWadingLoop(inWater && planarSpeed >= minMoveSpeedForLoop, planarSpeed, footPos, dt);
+            if (isTeleportJump)
+                m_WaterStepAccum = 0f;
+
+            UpdateWadingLoop(!isTeleportJump && inWater && planarSpeed >= minMoveSpeedForLoop, planarSpeed, footPos, dt);
             m_WasInWater = inWater;
         }
 
@@ -150,7 +165,6 @@ namespace ProspectorJourney.Gameplay
             if (oneShotSource == null || clip == null || m_SplashCooldown > 0f) return null;
             if (m_Origin != null)
                 oneShotSource.transform.position = m_Origin.transform.position + Vector3.up * 0.15f;
-            oneShotSource.pitch = pitch;
             oneShotSource.PlayOneShot(clip, volume);
             m_SplashCooldown = stepCooldown;
             return clip;
@@ -189,6 +203,7 @@ namespace ProspectorJourney.Gameplay
             if (m_Controller != null) m_Controller.enabled = false;
             m_Origin.transform.position = target;
             if (m_Controller != null) m_Controller.enabled = true;
+            if (m_BodyCollision != null) m_BodyCollision.ResetVerticalVelocity();
             Physics.SyncTransforms();
 
             m_HasLastPos = false;

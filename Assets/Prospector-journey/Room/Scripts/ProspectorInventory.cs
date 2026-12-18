@@ -454,13 +454,46 @@ namespace ProspectorJourney.Room
         private bool m_PrevRightPrimary = false;
         private Coroutine m_ToastCoroutine;
 
-        private DoorSceneTransition m_CachedDoor;
+        private DoorSceneTransition[] m_CachedDoors;
+        private ProspectorJourney.Gameplay.GoldBuyerShopCounterUI m_CachedShopCounter;
+        private int m_CachedContextSceneHandle = -1;
+
+        private void RefreshSceneContextCacheIfNeeded()
+        {
+            int activeHandle = SceneManager.GetActiveScene().handle;
+            if (m_CachedContextSceneHandle != activeHandle || m_CachedDoors == null)
+            {
+                m_CachedContextSceneHandle = activeHandle;
+                m_CachedDoors = FindObjectsByType<DoorSceneTransition>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+                m_CachedShopCounter = FindFirstObjectByType<ProspectorJourney.Gameplay.GoldBuyerShopCounterUI>(FindObjectsInactive.Exclude);
+            }
+        }
 
         private bool IsPlayerNearDoor()
         {
-            if (m_CachedDoor == null)
-                m_CachedDoor = FindFirstObjectByType<DoorSceneTransition>();
-            return m_CachedDoor != null && m_CachedDoor.IsPlayerNearby;
+            RefreshSceneContextCacheIfNeeded();
+            if (m_CachedDoors != null)
+            {
+                for (int i = 0; i < m_CachedDoors.Length; i++)
+                {
+                    if (m_CachedDoors[i] != null && m_CachedDoors[i].isActiveAndEnabled && m_CachedDoors[i].IsPlayerNearby)
+                        return true;
+                }
+            }
+            return false;
+        }
+
+        private bool IsShopCounterBlockingPrimary()
+        {
+            RefreshSceneContextCacheIfNeeded();
+            return m_CachedShopCounter != null && m_CachedShopCounter.isActiveAndEnabled
+                && (m_CachedShopCounter.IsPromptVisible || m_CachedShopCounter.IsTradeOpen);
+        }
+
+        private bool IsTradeLedgerOpen()
+        {
+            RefreshSceneContextCacheIfNeeded();
+            return m_CachedShopCounter != null && m_CachedShopCounter.isActiveAndEnabled && m_CachedShopCounter.IsTradeOpen;
         }
 
         public void PlayErrorSound()
@@ -470,7 +503,8 @@ namespace ProspectorJourney.Room
 
         private void CheckVRInput()
         {
-            bool nearDoor = IsPlayerNearDoor();
+            bool blockPrimaryQuickStore = IsPlayerNearDoor() || IsShopCounterBlockingPrimary();
+            bool tradeOpen = IsTradeLedgerOpen();
 
             // Left Controller (X = Primary, Y = Secondary)
             var leftDevice = UnityEngine.XR.InputDevices.GetDeviceAtXRNode(UnityEngine.XR.XRNode.LeftHand);
@@ -478,13 +512,13 @@ namespace ProspectorJourney.Room
             {
                 if (leftDevice.TryGetFeatureValue(UnityEngine.XR.CommonUsages.primaryButton, out bool leftPri))
                 {
-                    if (leftPri && !m_PrevLeftPrimary && !nearDoor) QuickStoreHeldItem(leftNearFar);
+                    if (leftPri && !m_PrevLeftPrimary && !blockPrimaryQuickStore) QuickStoreHeldItem(leftNearFar);
                     m_PrevLeftPrimary = leftPri;
                 }
 
                 if (leftDevice.TryGetFeatureValue(UnityEngine.XR.CommonUsages.secondaryButton, out bool leftSec))
                 {
-                    if (leftSec && !m_PrevLeftSecondary)
+                    if (leftSec && !m_PrevLeftSecondary && !tradeOpen)
                     {
                         if (IsHandHolding(leftNearFar)) QuickStoreHeldItem(leftNearFar);
                         else ToggleInventory();
@@ -499,13 +533,13 @@ namespace ProspectorJourney.Room
             {
                 if (rightDevice.TryGetFeatureValue(UnityEngine.XR.CommonUsages.primaryButton, out bool rightPri))
                 {
-                    if (rightPri && !m_PrevRightPrimary && !nearDoor) QuickStoreHeldItem(rightNearFar);
+                    if (rightPri && !m_PrevRightPrimary && !blockPrimaryQuickStore) QuickStoreHeldItem(rightNearFar);
                     m_PrevRightPrimary = rightPri;
                 }
 
                 if (rightDevice.TryGetFeatureValue(UnityEngine.XR.CommonUsages.secondaryButton, out bool rightSec))
                 {
-                    if (rightSec && !m_PrevRightSecondary)
+                    if (rightSec && !m_PrevRightSecondary && !tradeOpen)
                     {
                         if (IsHandHolding(rightNearFar)) QuickStoreHeldItem(rightNearFar);
                         else ToggleInventory();
@@ -522,8 +556,9 @@ namespace ProspectorJourney.Room
                 return;
             }
 
+            bool tradeOpen = IsTradeLedgerOpen();
             var kb = Keyboard.current;
-            if (kb != null)
+            if (kb != null && !tradeOpen)
             {
                 // One-button direct store without opening inventory!
                 // 'C' or 'X' immediately sends the held tool straight into the bag
@@ -590,17 +625,26 @@ namespace ProspectorJourney.Room
                 return false;
             }
 
-            int emptySlot = GetFirstEmptySlot();
-            if (emptySlot == -1)
+            bool isNugget = IsStackableNugget(grabToStore.gameObject);
+            int targetSlot = GetFirstEmptySlot();
+            if (targetSlot == -1)
             {
-                PlaySound(errorClip);
-                ShowToast("Tas Penuh! Kosongkan slot dulu.");
-                return false;
+                if (isNugget)
+                {
+                    int existingGoldSlot = FindGoldStackSlotIndex();
+                    targetSlot = existingGoldSlot >= 0 ? existingGoldSlot : 0;
+                }
+                else
+                {
+                    PlaySound(errorClip);
+                    ShowToast("Tas Penuh! Kosongkan slot dulu.");
+                    return false;
+                }
             }
 
             string cleanName = FormatDisplayName(grabToStore.gameObject.name);
-            bool success = StoreItemInternal(grabToStore, emptySlot);
-            if (success)
+            bool success = StoreItemInternal(grabToStore, targetSlot);
+            if (success && !isNugget)
             {
                 ShowToast($"[+] {cleanName} masuk ke Tas");
             }
@@ -611,12 +655,38 @@ namespace ProspectorJourney.Room
         {
             if (toastPanel != null && toastText != null)
             {
+                EnsureToastLayoutFit();
                 if (m_ToastCoroutine != null) StopCoroutine(m_ToastCoroutine);
                 m_ToastCoroutine = StartCoroutine(ToastRoutine(message));
             }
             else
             {
                 SetStatus(message);
+            }
+        }
+
+        private void EnsureToastLayoutFit()
+        {
+            if (toastPanel != null)
+            {
+                var panelRt = toastPanel.GetComponent<RectTransform>();
+                if (panelRt != null && panelRt.sizeDelta.x < 640f)
+                {
+                    panelRt.sizeDelta = new Vector2(640f, Mathf.Max(panelRt.sizeDelta.y, 72f));
+                }
+            }
+
+            if (toastText != null)
+            {
+                var txtRt = toastText.rectTransform;
+                if (txtRt != null && txtRt.anchorMin == txtRt.anchorMax && txtRt.sizeDelta.x < 600f)
+                {
+                    txtRt.sizeDelta = new Vector2(600f, Mathf.Max(txtRt.sizeDelta.y, 56f));
+                }
+                toastText.enableAutoSizing = true;
+                if (toastText.fontSizeMax < 22f) toastText.fontSizeMax = 26f;
+                toastText.fontSizeMin = 15f;
+                toastText.textWrappingMode = TextWrappingModes.Normal;
             }
         }
 
@@ -630,13 +700,23 @@ namespace ProspectorJourney.Room
                 if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.forward;
                 fwd.Normalize();
 
-                toastPanel.transform.position = m_MainCamera.transform.position + fwd * 0.75f + Vector3.up * -0.15f;
-                toastPanel.transform.rotation = Quaternion.LookRotation(fwd);
+                if (m_IsOpen && inventoryPanel != null && inventoryPanel.activeInHierarchy)
+                {
+                    // Place toast cleanly above the open inventory panel so it never covers slots 1-2
+                    toastPanel.transform.position = inventoryPanel.transform.position + Vector3.up * 0.36f - fwd * 0.03f;
+                    toastPanel.transform.rotation = Quaternion.LookRotation(fwd);
+                }
+                else
+                {
+                    float toastDist = ComputeObstacleClampedDistance(m_MainCamera.transform.position, fwd, 0.78f);
+                    toastPanel.transform.position = m_MainCamera.transform.position + fwd * toastDist + Vector3.up * -0.14f;
+                    toastPanel.transform.rotation = Quaternion.LookRotation(fwd);
+                }
             }
 
             toastText.text = message;
             toastPanel.SetActive(true);
-            yield return new WaitForSeconds(1.8f);
+            yield return new WaitForSecondsRealtime(1.8f);
             toastPanel.SetActive(false);
             m_ToastCoroutine = null;
         }
@@ -645,6 +725,41 @@ namespace ProspectorJourney.Room
         {
             if (m_IsOpen) CloseInventory();
             else OpenInventory();
+        }
+
+        private float ComputeObstacleClampedDistance(Vector3 camPos, Vector3 horizontalDir, float desiredDist)
+        {
+            int obstacleMask = ~LayerMask.GetMask("UI", "Ignore Raycast");
+            Transform rigRoot = targetCamera != null ? targetCamera.root : (m_MainCamera != null ? m_MainCamera.transform.root : null);
+            RaycastHit[] hits = Physics.SphereCastAll(camPos, 0.14f, horizontalDir, desiredDist, obstacleMask, QueryTriggerInteraction.Ignore);
+            float nearestHit = float.MaxValue;
+            for (int i = 0; i < hits.Length; i++)
+            {
+                var h = hits[i];
+                if (h.collider == null) continue;
+                if (rigRoot != null && h.collider.transform.IsChildOf(rigRoot)) continue;
+                var heldGrab = h.collider.GetComponentInParent<XRGrabInteractable>();
+                if (heldGrab != null && heldGrab.isSelected) continue;
+                if (h.distance > 0.05f && h.distance < nearestHit)
+                    nearestHit = h.distance;
+            }
+
+            if (nearestHit < float.MaxValue)
+            {
+                return Mathf.Clamp(nearestHit - 0.14f, 0.48f, desiredDist);
+            }
+            return desiredDist;
+        }
+
+        private float ComputeTargetHeightY(Vector3 camPos, float effectiveDist)
+        {
+            float baseOffset = Mathf.Max(heightOffset, -0.06f);
+            float pitchFollow = 0f;
+            if (targetCamera != null)
+            {
+                pitchFollow = Mathf.Clamp(targetCamera.forward.y * effectiveDist * 0.55f, -0.32f, 0.14f);
+            }
+            return camPos.y + baseOffset + pitchFollow;
         }
 
         public void SnapToFront()
@@ -661,8 +776,9 @@ namespace ProspectorJourney.Room
             camFwd.y = 0f;
             currentHorizontalFacing = camFwd.sqrMagnitude > 0.001f ? camFwd.normalized : Vector3.forward;
 
-            Vector3 snapPos = targetCamera.position + currentHorizontalFacing * followDistance;
-            snapPos.y = targetCamera.position.y + heightOffset;
+            float effectiveDist = ComputeObstacleClampedDistance(targetCamera.position, currentHorizontalFacing, followDistance);
+            Vector3 snapPos = targetCamera.position + currentHorizontalFacing * effectiveDist;
+            snapPos.y = ComputeTargetHeightY(targetCamera.position, effectiveDist);
             inventoryPanel.transform.position = snapPos;
             inventoryPanel.transform.rotation = ComputeTargetRotation(snapPos, currentHorizontalFacing);
             lastPosition = snapPos;
@@ -745,9 +861,10 @@ namespace ProspectorJourney.Room
                 currentHorizontalFacing = Vector3.Slerp(currentHorizontalFacing, camFwd, followSpeed * Time.deltaTime).normalized;
             }
 
-            // Target position: strictly along horizontal direction at fixed distance, with smoothed Y height
-            Vector3 targetPos = camPos + currentHorizontalFacing * followDistance;
-            float desiredY = camPos.y + heightOffset;
+            // Target position: along horizontal direction with obstacle avoidance clamp and gaze-aware vertical height
+            float effectiveDist = ComputeObstacleClampedDistance(camPos, currentHorizontalFacing, followDistance);
+            Vector3 targetPos = camPos + currentHorizontalFacing * effectiveDist;
+            float desiredY = ComputeTargetHeightY(camPos, effectiveDist);
             float newY = Mathf.Lerp(inventoryPanel.transform.position.y, desiredY, heightSpeed * Time.deltaTime);
             targetPos.y = newY;
 
@@ -878,7 +995,7 @@ namespace ProspectorJourney.Room
                 string handName = interactor == rightNearFar ? "Kanan" : "Kiri";
                 string cleanName = FormatDisplayName(held.gameObject.name);
                 storeHeldButtonText.text = $"Simpan {cleanName} ({handName})";
-                storeHeldButton.interactable = HasEmptySlot();
+                storeHeldButton.interactable = HasEmptySlot() || IsStackableNugget(held.gameObject);
             }
             else
             {
@@ -951,6 +1068,29 @@ namespace ProspectorJourney.Room
             return -1;
         }
 
+        private static bool IsStackableNugget(GameObject go)
+        {
+            if (go == null) return false;
+            string n = go.name;
+            if (string.IsNullOrEmpty(n)) return false;
+            if (n.IndexOf("Gold_Bar", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                n.IndexOf("Gold_Pouch", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return false;
+            }
+            return n.StartsWith("Gold_Nugget", StringComparison.OrdinalIgnoreCase) ||
+                   n.StartsWith("Ore_Nugget", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static string ParseGoldTierFromName(string goName)
+        {
+            if (string.IsNullOrEmpty(goName)) return "S";
+            if (goName.EndsWith("_XL", StringComparison.OrdinalIgnoreCase) || goName.IndexOf("_XL", StringComparison.OrdinalIgnoreCase) >= 0) return "XL";
+            if (goName.EndsWith("_L", StringComparison.OrdinalIgnoreCase) || goName.IndexOf("_Large", StringComparison.OrdinalIgnoreCase) >= 0) return "L";
+            if (goName.EndsWith("_M", StringComparison.OrdinalIgnoreCase) || goName.IndexOf("_Medium", StringComparison.OrdinalIgnoreCase) >= 0) return "M";
+            return "S";
+        }
+
         public bool StoreHeldItem(int targetSlot = -1)
         {
             var grab = GetHeldInteractable(out var interactor);
@@ -969,9 +1109,17 @@ namespace ProspectorJourney.Room
 
             if (slotIndex == -1)
             {
-                SetStatus("Tas Penuh! Kosongkan slot terlebih dahulu.");
-                PlaySound(errorClip);
-                return false;
+                if (IsStackableNugget(grab.gameObject))
+                {
+                    int existingGoldSlot = FindGoldStackSlotIndex();
+                    slotIndex = existingGoldSlot >= 0 ? existingGoldSlot : 0;
+                }
+                else
+                {
+                    SetStatus("Tas Penuh! Kosongkan slot terlebih dahulu.");
+                    PlaySound(errorClip);
+                    return false;
+                }
             }
 
             return StoreItemInternal(grab, slotIndex);
@@ -983,23 +1131,29 @@ namespace ProspectorJourney.Room
             int emptySlot = GetFirstEmptySlot();
             if (emptySlot == -1)
             {
-                SetStatus("Tas Penuh!");
-                PlaySound(errorClip);
-                return false;
+                if (IsStackableNugget(grab.gameObject))
+                {
+                    int existingGoldSlot = FindGoldStackSlotIndex();
+                    emptySlot = existingGoldSlot >= 0 ? existingGoldSlot : 0;
+                }
+                else
+                {
+                    SetStatus("Tas Penuh!");
+                    PlaySound(errorClip);
+                    return false;
+                }
             }
             return StoreItemInternal(grab, emptySlot);
         }
 
         private bool StoreItemInternal(XRGrabInteractable grab, int slotIndex)
         {
-            if (grab == null || slotIndex < 0 || slotIndex >= maxSlots) return false;
+            if (grab == null) return false;
 
-            // Merge popped stack nuggets (gold or other metals) back into existing ore stack so they don't eat multiple slots.
+            // Merge popped stack nuggets (gold or other metals) back into ore stack counts & session state,
+            // even if the last nugget was popped (FindGoldStackSlotIndex() == -1) or all 4 tool slots are occupied.
             GameObject candidateGo = grab.gameObject;
-            int existingGoldSlot = FindGoldStackSlotIndex();
-            if (existingGoldSlot >= 0 &&
-                (candidateGo.name.StartsWith("Gold_Nugget", StringComparison.OrdinalIgnoreCase) ||
-                 candidateGo.name.StartsWith("Ore_Nugget", StringComparison.OrdinalIgnoreCase)))
+            if (IsStackableNugget(candidateGo))
             {
                 string matKey = "Gold";
                 string tierKey = "S";
@@ -1008,15 +1162,29 @@ namespace ProspectorJourney.Room
                 else if (candidateGo.name.IndexOf("Silver", StringComparison.OrdinalIgnoreCase) >= 0) matKey = "Silver";
                 else
                 {
-                    tierKey = candidateGo.name.EndsWith("_XL", StringComparison.OrdinalIgnoreCase) ? "XL" :
-                              candidateGo.name.EndsWith("_L", StringComparison.OrdinalIgnoreCase) ? "L" :
-                              candidateGo.name.EndsWith("_M", StringComparison.OrdinalIgnoreCase) ? "M" : "S";
+                    tierKey = ParseGoldTierFromName(candidateGo.name);
                 }
+
+                string visualKey = matKey == "Gold" ? $"Gold_{tierKey}" : matKey;
+                Mesh fallbackMesh = null;
+                Material fallbackMat = null;
+                float fallbackScale = 1f;
+                if (!m_MaterialVisuals.ContainsKey(visualKey))
+                {
+                    var mf = candidateGo.GetComponent<MeshFilter>() ?? candidateGo.GetComponentInChildren<MeshFilter>(true);
+                    var mr = candidateGo.GetComponent<MeshRenderer>() ?? candidateGo.GetComponentInChildren<MeshRenderer>(true);
+                    fallbackMesh = mf != null ? mf.sharedMesh : null;
+                    fallbackMat = mr != null ? mr.sharedMaterial : null;
+                    fallbackScale = Mathf.Max(0.1f, candidateGo.transform.localScale.x);
+                }
+
                 ForceDetachFromInteractors(grab);
                 Destroy(candidateGo);
-                AddCollectedMaterial(matKey, tierKey, FormatDisplayName(candidateGo.name), null, null, 1f);
+                AddCollectedMaterial(matKey, tierKey, FormatDisplayName(candidateGo.name), fallbackMesh, fallbackMat, fallbackScale);
                 return true;
             }
+
+            if (slotIndex < 0 || slotIndex >= maxSlots) return false;
 
             // 1. Force drop from all interactors currently selecting it
             ForceDetachFromInteractors(grab);
@@ -1103,15 +1271,15 @@ namespace ProspectorJourney.Room
             return $"Logam x{total} ({string.Join(" ", parts)})";
         }
 
-        private void CacheMaterialVisual(string matKey, Mesh mesh, Material mat, float scaleMultiplier)
+        private void CacheMaterialVisual(string visualKey, Mesh mesh, Material mat, float scaleMultiplier)
         {
-            if (mesh == null && mat == null) return;
-            m_MaterialVisuals.TryGetValue(matKey, out var existing);
+            if (string.IsNullOrEmpty(visualKey) || (mesh == null && mat == null)) return;
+            m_MaterialVisuals.TryGetValue(visualKey, out var existing);
             if (mesh != null) existing.mesh = mesh;
             if (mat != null) existing.material = mat;
             if (scaleMultiplier > 0f) existing.scale = Mathf.Max(0.1f, scaleMultiplier);
             else if (existing.scale <= 0f) existing.scale = 1f;
-            m_MaterialVisuals[matKey] = existing;
+            m_MaterialVisuals[visualKey] = existing;
         }
 
         public bool AddCollectedGold(string tierSizeKey, string displayName, Mesh nuggetMesh, Material nuggetMaterial, float scaleMultiplier)
@@ -1126,11 +1294,13 @@ namespace ProspectorJourney.Room
             string sizeKey = string.IsNullOrEmpty(tierSizeKey) ? "S" : tierSizeKey.Trim().ToUpperInvariant();
             string sampleGoName;
             string defaultLabel;
+            string visualKey;
 
             if (matUpper == "COPPER")
             {
                 m_CopperCount++;
                 matKey = "Copper";
+                visualKey = "Copper";
                 sampleGoName = "Ore_Nugget_Copper";
                 defaultLabel = "Bongkahan Tembaga (Copper)";
             }
@@ -1138,6 +1308,7 @@ namespace ProspectorJourney.Room
             {
                 m_NickelCount++;
                 matKey = "Nickel";
+                visualKey = "Nickel";
                 sampleGoName = "Ore_Nugget_Nickel";
                 defaultLabel = "Bongkahan Nikel (Nickel)";
             }
@@ -1145,6 +1316,7 @@ namespace ProspectorJourney.Room
             {
                 m_SilverCount++;
                 matKey = "Silver";
+                visualKey = "Silver";
                 sampleGoName = "Ore_Nugget_Silver";
                 defaultLabel = "Bongkahan Perak (Silver)";
             }
@@ -1155,11 +1327,12 @@ namespace ProspectorJourney.Room
                 else if (sizeKey == "L") m_GoldCountL++;
                 else if (sizeKey == "M") m_GoldCountM++;
                 else { sizeKey = "S"; m_GoldCountS++; }
+                visualKey = $"Gold_{sizeKey}";
                 sampleGoName = $"Gold_Nugget_{sizeKey}";
                 defaultLabel = $"Bongkahan Emas ({sizeKey})";
             }
 
-            CacheMaterialVisual(matKey, nuggetMesh, nuggetMaterial, scaleMultiplier);
+            CacheMaterialVisual(visualKey, nuggetMesh, nuggetMaterial, scaleMultiplier);
 
             int total = TotalMaterialsCollected;
             string slotLabel = BuildMaterialSlotLabel();
@@ -1187,16 +1360,24 @@ namespace ProspectorJourney.Room
             }
 
             PlaySound(storeClip);
-            SyncSessionGold(matKey, nuggetMesh, nuggetMaterial, scaleMultiplier);
+            SyncSessionGold(visualKey, nuggetMesh, nuggetMaterial, scaleMultiplier);
             string toastTitle = string.IsNullOrEmpty(displayName) ? defaultLabel : displayName;
-            SetStatus($"{toastTitle} tersimpan! Total Logam: {total}");
-            ShowToast($"[+] {toastTitle} -> Tas (Total: {total})");
+            if (slotIndex >= 0)
+            {
+                SetStatus($"{toastTitle} tersimpan! Total Logam:\u00A0{total}");
+                ShowToast($"[+] {toastTitle} -> Tas (Total:\u00A0{total})");
+            }
+            else
+            {
+                SetStatus($"{toastTitle} masuk kantong! (4 slot alat penuh, Total Logam:\u00A0{total})");
+                ShowToast($"[+] {toastTitle} -> Kantong (Slot penuh, Total:\u00A0{total})");
+            }
             UpdateUI();
             OnInventoryUpdated?.Invoke();
             return true;
         }
 
-        private void SyncSessionGold(string matKey = null, Mesh nuggetMesh = null, Material nuggetMaterial = null, float scaleMultiplier = 0f)
+        private void SyncSessionGold(string visualKey = null, Mesh nuggetMesh = null, Material nuggetMaterial = null, float scaleMultiplier = 0f)
         {
             if (!ShouldPersistGoldInCurrentScene()) return;
 
@@ -1210,9 +1391,9 @@ namespace ProspectorJourney.Room
             if (nuggetMesh != null) s_SessionNuggetMesh = nuggetMesh;
             if (nuggetMaterial != null) s_SessionNuggetMaterial = nuggetMaterial;
             if (scaleMultiplier > 0f) s_SessionNuggetScale = Mathf.Max(0.1f, scaleMultiplier);
-            if (!string.IsNullOrEmpty(matKey) && m_MaterialVisuals.TryGetValue(matKey, out var cached))
+            if (!string.IsNullOrEmpty(visualKey) && m_MaterialVisuals.TryGetValue(visualKey, out var cached))
             {
-                s_SessionMaterialVisuals[matKey] = cached;
+                s_SessionMaterialVisuals[visualKey] = cached;
             }
         }
 
@@ -1239,11 +1420,32 @@ namespace ProspectorJourney.Room
 
             int slotIndex = FindGoldStackSlotIndex();
             if (slotIndex == -1) slotIndex = GetFirstEmptySlot();
-            if (slotIndex < 0) return;
+            if (slotIndex < 0)
+            {
+                OnInventoryUpdated?.Invoke();
+                return;
+            }
+
+            string restoredGoName;
+            string restoredVisualKey;
+            if (m_GoldCountS > 0) { restoredGoName = "Gold_Nugget_S"; restoredVisualKey = "Gold_S"; }
+            else if (m_GoldCountM > 0) { restoredGoName = "Gold_Nugget_M"; restoredVisualKey = "Gold_M"; }
+            else if (m_GoldCountL > 0) { restoredGoName = "Gold_Nugget_L"; restoredVisualKey = "Gold_L"; }
+            else if (m_GoldCountXL > 0) { restoredGoName = "Gold_Nugget_XL"; restoredVisualKey = "Gold_XL"; }
+            else if (m_SilverCount > 0) { restoredGoName = "Ore_Nugget_Silver"; restoredVisualKey = "Silver"; }
+            else if (m_NickelCount > 0) { restoredGoName = "Ore_Nugget_Nickel"; restoredVisualKey = "Nickel"; }
+            else { restoredGoName = "Ore_Nugget_Copper"; restoredVisualKey = "Copper"; }
 
             Mesh mesh = s_SessionNuggetMesh;
             Material mat = s_SessionNuggetMaterial;
             float scale = s_SessionNuggetScale;
+            if (m_MaterialVisuals.TryGetValue(restoredVisualKey, out var cachedVis) && cachedVis.mesh != null)
+            {
+                mesh = cachedVis.mesh;
+                mat = cachedVis.material;
+                scale = cachedVis.scale;
+            }
+
             if (mesh == null)
             {
                 GameObject tmp = GameObject.CreatePrimitive(PrimitiveType.Sphere);
@@ -1263,7 +1465,7 @@ namespace ProspectorJourney.Room
 
             if (m_Slots[slotIndex].itemGameObject == null && mesh != null)
             {
-                GameObject sampleGo = CreateGrabbableGoldNugget("Gold_Nugget_Restored", mesh, mat, scale);
+                GameObject sampleGo = CreateGrabbableGoldNugget(restoredGoName, mesh, mat, scale);
                 sampleGo.transform.SetParent(storedItemsContainer, false);
                 sampleGo.SetActive(false);
                 m_Slots[slotIndex].itemGameObject = sampleGo;
@@ -1273,6 +1475,7 @@ namespace ProspectorJourney.Room
             m_Slots[slotIndex].isOccupied = true;
             m_Slots[slotIndex].itemName = GOLD_STACK_ITEM_NAME;
             m_Slots[slotIndex].itemDisplayName = BuildMaterialSlotLabel();
+            OnInventoryUpdated?.Invoke();
         }
 
         private GameObject CreateGrabbableGoldNugget(string goName, Mesh mesh, Material mat, float scaleMultiplier)
@@ -1334,26 +1537,44 @@ namespace ProspectorJourney.Room
                 return false;
             }
 
-            if (isGoldStack && m_MaterialVisuals.TryGetValue(poppedMaterialKey, out var cachedVis) && cachedVis.mesh != null)
+            string poppedVisualKey = isGoldStack
+                ? (poppedMaterialKey == "Gold" ? $"Gold_{poppedSizeKey}" : poppedMaterialKey)
+                : "";
+            string poppedGoName = isGoldStack
+                ? (poppedMaterialKey == "Gold" ? $"Gold_Nugget_{poppedSizeKey}" : $"Ore_Nugget_{poppedMaterialKey}")
+                : "";
+
+            MaterialVisualCache cachedVis = default;
+            bool hasCachedVis = false;
+            if (isGoldStack)
+            {
+                hasCachedVis = (m_MaterialVisuals.TryGetValue(poppedVisualKey, out cachedVis) && cachedVis.mesh != null)
+                    || (poppedMaterialKey == "Gold" && m_MaterialVisuals.TryGetValue("Gold", out cachedVis) && cachedVis.mesh != null);
+            }
+
+            if (isGoldStack && hasCachedVis)
             {
                 if (!keepStackAfterPop && slot.itemGameObject != null)
                 {
                     Destroy(slot.itemGameObject);
                 }
-                string goName = poppedMaterialKey == "Gold" ? $"Gold_Nugget_{poppedSizeKey}" : $"Ore_Nugget_{poppedMaterialKey}";
-                itemGo = CreateGrabbableGoldNugget(goName, cachedVis.mesh, cachedVis.material, cachedVis.scale);
+                itemGo = CreateGrabbableGoldNugget(poppedGoName, cachedVis.mesh, cachedVis.material, cachedVis.scale);
                 grab = itemGo.GetComponent<XRGrabInteractable>();
             }
             else if (keepStackAfterPop)
             {
                 itemGo = Instantiate(itemGo);
-                itemGo.name = slot.itemGameObject.name;
+                itemGo.name = isGoldStack ? poppedGoName : slot.itemGameObject.name;
                 grab = itemGo.GetComponent<XRGrabInteractable>() ?? itemGo.GetComponentInChildren<XRGrabInteractable>(true);
             }
-            else if (grab == null)
+            else
             {
-                grab = itemGo.GetComponent<XRGrabInteractable>() ?? itemGo.GetComponentInChildren<XRGrabInteractable>(true);
-                slot.grabInteractable = grab;
+                if (isGoldStack) itemGo.name = poppedGoName;
+                if (grab == null)
+                {
+                    grab = itemGo.GetComponent<XRGrabInteractable>() ?? itemGo.GetComponentInChildren<XRGrabInteractable>(true);
+                    slot.grabInteractable = grab;
+                }
             }
 
             // 1. Resolve spawn pose near player's free hand or inventory panel BEFORE activating item
@@ -1456,6 +1677,10 @@ namespace ProspectorJourney.Room
             SetStatus($"Mengeluarkan {retrievedName} dari Tas.");
             ShowToast($"[-] {retrievedName} keluar dari Tas");
             UpdateUI();
+            if (isGoldStack)
+            {
+                OnInventoryUpdated?.Invoke();
+            }
             return true;
         }
 
@@ -1498,7 +1723,10 @@ namespace ProspectorJourney.Room
             UpdateStoreButtonState();
             if (statusText != null && (string.IsNullOrEmpty(statusText.text) || statusText.text.StartsWith("Saldo:")))
             {
-                statusText.text = $"Saldo: ${s_SessionMoney:N0} | Total Logam: {TotalMaterialsCollected}";
+                bool hiddenInPouch = TotalMaterialsCollected > 0 && FindGoldStackSlotIndex() == -1;
+                statusText.text = hiddenInPouch
+                    ? $"Saldo: ${s_SessionMoney:N0} | Kantong Logam: {TotalMaterialsCollected} (Slot penuh)"
+                    : $"Saldo: ${s_SessionMoney:N0} | Total Logam: {TotalMaterialsCollected}";
             }
         }
 
@@ -1536,9 +1764,9 @@ namespace ProspectorJourney.Room
             if (s.IndexOf("ore_nugget_nickel", StringComparison.OrdinalIgnoreCase) >= 0) return "Bongkahan Nikel (Nickel)";
             if (s.IndexOf("ore_nugget_silver", StringComparison.OrdinalIgnoreCase) >= 0) return "Bongkahan Perak (Silver)";
             if (s.IndexOf("nugget_xl", StringComparison.OrdinalIgnoreCase) >= 0) return "Bongkahan Emas Raksasa (XL)";
-            if (s.IndexOf("nugget_large", StringComparison.OrdinalIgnoreCase) >= 0) return "Bongkahan Emas Besar";
-            if (s.IndexOf("nugget_medium", StringComparison.OrdinalIgnoreCase) >= 0) return "Bongkahan Emas Sedang";
-            if (s.IndexOf("nugget_small", StringComparison.OrdinalIgnoreCase) >= 0) return "Bongkahan Emas Kecil";
+            if (s.IndexOf("nugget_large", StringComparison.OrdinalIgnoreCase) >= 0 || s.Equals("Gold_Nugget_L", StringComparison.OrdinalIgnoreCase)) return "Bongkahan Emas Besar (L)";
+            if (s.IndexOf("nugget_medium", StringComparison.OrdinalIgnoreCase) >= 0 || s.Equals("Gold_Nugget_M", StringComparison.OrdinalIgnoreCase)) return "Bongkahan Emas Sedang (M)";
+            if (s.IndexOf("nugget_small", StringComparison.OrdinalIgnoreCase) >= 0 || s.Equals("Gold_Nugget_S", StringComparison.OrdinalIgnoreCase)) return "Bongkahan Emas Kecil (S)";
             if (s.IndexOf("bucket", StringComparison.OrdinalIgnoreCase) >= 0) return "Ember (Bucket)";
             if (s.IndexOf("bottle", StringComparison.OrdinalIgnoreCase) >= 0) return "Botol Air (Bottle)";
 

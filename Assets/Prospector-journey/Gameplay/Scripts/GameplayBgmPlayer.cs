@@ -68,6 +68,17 @@ namespace ProspectorJourney.Gameplay
             PlayNextRandomTrack();
         }
 
+        public static void StopAndDestroy()
+        {
+            if (Instance == null) return;
+            var inst = Instance;
+            Instance = null;
+            inst.m_HasStartedPlayback = false;
+            if (inst.audioSource != null && inst.audioSource.isPlaying)
+                inst.audioSource.Stop();
+            Destroy(inst.gameObject);
+        }
+
         private void OnDestroy()
         {
             SceneManager.sceneLoaded -= OnSceneLoaded;

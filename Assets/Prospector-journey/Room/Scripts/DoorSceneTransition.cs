@@ -49,13 +49,18 @@ namespace ProspectorJourney.Room
         private Camera m_MainCamera;
         private bool m_IsPlayerNearby = false;
         private bool m_IsTransitioning = false;
+        private bool m_SuppressAtSpawn = false;
+        private bool m_HiddenByPause = false;
+        private Coroutine m_PromptFadeCoroutine;
         private XRSimpleInteractable m_Interactable;
+
+        private ProspectorJourney.Tutorial.TutorialPanelController m_CachedTutorialPanel;
+        private ProspectorJourney.Gameplay.GoldBuyerShopCounterUI m_CachedShopCounter;
+        private bool m_SearchedSceneUIs = false;
 
         // Controller input debounce
         private bool m_PrevRightPrimary = false;
         private bool m_PrevLeftPrimary = false;
-        private bool m_PrevRightTrigger = false;
-        private bool m_PrevLeftTrigger = false;
 
         public string TargetSceneName
         {
@@ -87,7 +92,10 @@ namespace ProspectorJourney.Room
             {
                 m_Interactable.activated.AddListener(_ =>
                 {
-                    if (m_IsPlayerNearby) OnDoorInteracted();
+                    if (m_IsPlayerNearby && !m_IsTransitioning && !ProspectorJourney.UI.PauseMenuController.IsGamePaused)
+                    {
+                        OnDoorInteracted();
+                    }
                 });
             }
 
@@ -110,27 +118,98 @@ namespace ProspectorJourney.Room
             EnsurePromptPlacement();
             EnsureCanvasCamera();
             UpdatePromptLabel();
+            EvaluateInitialSpawnProximity();
+        }
 
-            // Check immediate proximity on start (e.g. if spawned directly in front of door)
-            if (m_MainCamera != null)
+        public static void RefreshAllSpawnProximityGuards()
+        {
+            var doors = FindObjectsByType<DoorSceneTransition>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+            for (int i = 0; i < doors.Length; i++)
             {
-                Vector3 doorPos = doorCenter != null ? doorCenter.position : transform.position;
-                Vector3 playerPos = m_MainCamera.transform.position;
-                float horizDist = Vector2.Distance(new Vector2(doorPos.x, doorPos.z), new Vector2(playerPos.x, playerPos.z));
-                float vertDist = Mathf.Abs(doorPos.y - playerPos.y);
-                float effectiveDist = Mathf.Max(interactionDistance, 2.5f);
-                if (horizDist <= effectiveDist && vertDist <= 3.2f)
+                if (doors[i] != null)
+                    doors[i].EvaluateInitialSpawnProximity();
+            }
+        }
+
+        private bool IsPlayerFacingDoor()
+        {
+            if (m_MainCamera == null) return false;
+            Vector3 doorPos = doorCenter != null ? doorCenter.position : transform.position;
+            Vector3 toDoor = doorPos - m_MainCamera.transform.position;
+            toDoor.y = 0f;
+            if (toDoor.sqrMagnitude < 0.0001f) return true;
+            Vector3 camFwd = m_MainCamera.transform.forward;
+            camFwd.y = 0f;
+            if (camFwd.sqrMagnitude < 0.0001f) return false;
+            return Vector3.Dot(camFwd.normalized, toDoor.normalized) >= 0.35f;
+        }
+
+        public void EvaluateInitialSpawnProximity()
+        {
+            if (m_IsTransitioning) return;
+            if (m_MainCamera == null) m_MainCamera = Camera.main;
+            if (m_MainCamera == null) return;
+
+            Vector3 doorPos = doorCenter != null ? doorCenter.position : transform.position;
+            Vector3 playerPos = m_MainCamera.transform.position;
+            float horizDist = Vector2.Distance(new Vector2(doorPos.x, doorPos.z), new Vector2(playerPos.x, playerPos.z));
+            float vertDist = Mathf.Abs(doorPos.y - playerPos.y);
+
+            if (horizDist <= interactionDistance && vertDist <= 3.2f)
+            {
+                if (IsPlayerFacingDoor())
                 {
-                    m_IsPlayerNearby = true;
-                    OnProximityChanged(true);
+                    m_SuppressAtSpawn = false;
+                    if (!m_IsPlayerNearby && !ProspectorJourney.UI.PauseMenuController.IsGamePaused)
+                    {
+                        m_IsPlayerNearby = true;
+                        OnProximityChanged(true);
+                    }
                 }
+                else
+                {
+                    m_SuppressAtSpawn = true;
+                    m_IsPlayerNearby = false;
+                    if (m_PromptFadeCoroutine != null)
+                    {
+                        StopCoroutine(m_PromptFadeCoroutine);
+                        m_PromptFadeCoroutine = null;
+                    }
+                    if (promptCanvasGroup != null) promptCanvasGroup.alpha = 0f;
+                    if (promptPanel != null) promptPanel.SetActive(false);
+                }
+            }
+            else
+            {
+                m_SuppressAtSpawn = false;
             }
         }
 
         private void Update()
         {
             if (m_IsTransitioning) return;
-            if (ProspectorJourney.UI.PauseMenuController.IsGamePaused) return;
+            if (ProspectorJourney.UI.PauseMenuController.IsGamePaused)
+            {
+                if (promptPanel != null && promptPanel.activeSelf)
+                {
+                    promptPanel.SetActive(false);
+                    m_HiddenByPause = true;
+                }
+                return;
+            }
+
+            if (m_HiddenByPause)
+            {
+                m_HiddenByPause = false;
+                if (m_IsPlayerNearby && promptPanel != null)
+                {
+                    promptPanel.SetActive(true);
+                    if (promptCanvasGroup != null) promptCanvasGroup.alpha = 1f;
+                    EnsureCanvasCamera();
+                    UpdatePromptLabel();
+                    FacePromptToPlayer();
+                }
+            }
 
             if (m_MainCamera == null)
             {
@@ -144,8 +223,16 @@ namespace ProspectorJourney.Room
             float horizDist = Vector2.Distance(new Vector2(doorPos.x, doorPos.z), new Vector2(playerPos.x, playerPos.z));
             float vertDist = Mathf.Abs(doorPos.y - playerPos.y);
 
-            float effectiveDist = Mathf.Max(interactionDistance, 2.5f);
-            bool nearby = (horizDist <= effectiveDist) && (vertDist <= 3.2f);
+            bool inRange = (horizDist <= interactionDistance) && (vertDist <= 3.2f);
+            if (m_SuppressAtSpawn)
+            {
+                if (!inRange || IsPlayerFacingDoor())
+                {
+                    m_SuppressAtSpawn = false;
+                }
+            }
+
+            bool nearby = inRange && !m_SuppressAtSpawn;
             if (nearby != m_IsPlayerNearby)
             {
                 m_IsPlayerNearby = nearby;
@@ -259,49 +346,62 @@ namespace ProspectorJourney.Room
                 }
                 if (promptCanvasGroup != null)
                 {
-                    StopAllCoroutines();
-                    StartCoroutine(FadeCanvasGroup(promptCanvasGroup, isNearby ? 1f : 0f, 0.15f));
+                    if (m_PromptFadeCoroutine != null)
+                    {
+                        StopCoroutine(m_PromptFadeCoroutine);
+                        m_PromptFadeCoroutine = null;
+                    }
+                    m_PromptFadeCoroutine = StartCoroutine(FadeCanvasGroup(promptCanvasGroup, isNearby ? 1f : 0f, 0.15f));
                 }
             }
         }
 
-        private void CheckInteractionInput()
+        private bool IsOpenUIBlockingKeyOrPrimaryInput()
         {
-            // Keyboard / PC Simulator: ONLY triggers when 'E' is pressed
-            var kb = Keyboard.current;
-            if (kb != null)
+            if (ProspectorInventory.Instance != null && ProspectorInventory.Instance.IsOpen)
+                return true;
+
+            if (!m_SearchedSceneUIs)
             {
-                if (kb.eKey.wasPressedThisFrame)
-                {
-                    OnDoorInteracted();
-                    return;
-                }
+                m_SearchedSceneUIs = true;
+                m_CachedTutorialPanel = FindFirstObjectByType<ProspectorJourney.Tutorial.TutorialPanelController>(FindObjectsInactive.Exclude);
+                m_CachedShopCounter = FindFirstObjectByType<ProspectorJourney.Gameplay.GoldBuyerShopCounterUI>(FindObjectsInactive.Exclude);
             }
 
-            // VR Controller Input: Primary button ('A' on right, 'X' on left) or Trigger click
+            if (m_CachedTutorialPanel != null && m_CachedTutorialPanel.isActiveAndEnabled && m_CachedTutorialPanel.IsPanelVisible)
+                return true;
+
+            if (m_CachedShopCounter != null && m_CachedShopCounter.isActiveAndEnabled && m_CachedShopCounter.IsTradeOpen)
+                return true;
+
+            return false;
+        }
+
+        private void CheckInteractionInput()
+        {
+            bool uiBlocked = IsOpenUIBlockingKeyOrPrimaryInput();
+
+            // Keyboard / PC Simulator: ONLY triggers when 'E' is pressed and no blocking UI is open
+            var kb = Keyboard.current;
+            if (!uiBlocked && kb != null && kb.eKey.wasPressedThisFrame)
+            {
+                OnDoorInteracted();
+                return;
+            }
+
+            // VR Controller Input: Primary button ('A' on right, 'X' on left); trigger clicks are handled strictly via XRSimpleInteractable.activated
             var rightDev = UnityEngine.XR.InputDevices.GetDeviceAtXRNode(UnityEngine.XR.XRNode.RightHand);
             if (rightDev.isValid)
             {
                 if (rightDev.TryGetFeatureValue(UnityEngine.XR.CommonUsages.primaryButton, out bool rightPri))
                 {
-                    if (rightPri && !m_PrevRightPrimary)
-                    {
-                        OnDoorInteracted();
-                        m_PrevRightPrimary = rightPri;
-                        return;
-                    }
+                    bool pressed = rightPri && !m_PrevRightPrimary;
                     m_PrevRightPrimary = rightPri;
-                }
-
-                if (rightDev.TryGetFeatureValue(UnityEngine.XR.CommonUsages.triggerButton, out bool rightTrig))
-                {
-                    if (rightTrig && !m_PrevRightTrigger)
+                    if (!uiBlocked && pressed)
                     {
                         OnDoorInteracted();
-                        m_PrevRightTrigger = rightTrig;
                         return;
                     }
-                    m_PrevRightTrigger = rightTrig;
                 }
             }
 
@@ -310,24 +410,13 @@ namespace ProspectorJourney.Room
             {
                 if (leftDev.TryGetFeatureValue(UnityEngine.XR.CommonUsages.primaryButton, out bool leftPri))
                 {
-                    if (leftPri && !m_PrevLeftPrimary)
-                    {
-                        OnDoorInteracted();
-                        m_PrevLeftPrimary = leftPri;
-                        return;
-                    }
+                    bool pressed = leftPri && !m_PrevLeftPrimary;
                     m_PrevLeftPrimary = leftPri;
-                }
-
-                if (leftDev.TryGetFeatureValue(UnityEngine.XR.CommonUsages.triggerButton, out bool leftTrig))
-                {
-                    if (leftTrig && !m_PrevLeftTrigger)
+                    if (!uiBlocked && pressed)
                     {
                         OnDoorInteracted();
-                        m_PrevLeftTrigger = leftTrig;
                         return;
                     }
-                    m_PrevLeftTrigger = leftTrig;
                 }
             }
         }
@@ -402,6 +491,9 @@ namespace ProspectorJourney.Room
             if (asyncOp == null)
             {
                 Debug.LogError($"[DoorSceneTransition] Gagal memuat scene '{targetSceneName}'! Pastikan scene sudah ada di Build Settings.");
+                m_IsTransitioning = false;
+                CleanupStrayFaders();
+                yield break;
             }
         }
 
@@ -412,9 +504,11 @@ namespace ProspectorJourney.Room
 
             CleanupStrayFaders();
 
+            float faderDist = Mathf.Max(m_MainCamera.nearClipPlane + 0.04f, 0.10f);
+
             // Create persistent camera overlay canvas for clean VR fade
             GameObject fadeCanvasGo = new GameObject("[VR_Screen_Fader]");
-            fadeCanvasGo.transform.position = m_MainCamera.transform.position + m_MainCamera.transform.forward * 0.2f;
+            fadeCanvasGo.transform.position = m_MainCamera.transform.position + m_MainCamera.transform.forward * faderDist;
             fadeCanvasGo.transform.rotation = m_MainCamera.transform.rotation;
             DontDestroyOnLoad(fadeCanvasGo);
 
@@ -444,19 +538,36 @@ namespace ProspectorJourney.Room
             // CRITICAL: NEVER block mouse raycasts or clicks
             img.raycastTarget = false;
 
+            // Use UI/NoZTest so white VR hands/held tools closer than the fade plane never render on top of the black overlay
+            Material runtimeFadeMat = null;
+            Shader noZTestShader = Shader.Find("UI/NoZTest");
+            if (noZTestShader != null)
+            {
+                runtimeFadeMat = new Material(noZTestShader);
+                img.material = runtimeFadeMat;
+            }
+
             // Attach lifecycle helper that cleanly fades back in and destroys itself in target scene
             var helper = fadeCanvasGo.AddComponent<VRScreenFaderHelper>();
             helper.fadeDuration = duration;
+            helper.runtimeFadeMaterial = runtimeFadeMat;
 
-            // Fade alpha from 0 to 1
-            float elapsed = 0f;
-            while (elapsed < duration)
+            if (runtimeFadeMat == null)
             {
-                elapsed += Time.deltaTime;
-                canvasGroup.alpha = Mathf.Clamp01(elapsed / duration);
+                helper.CaptureAndHideControllerRenderers();
+            }
+
+            // Fade alpha from 0 to 1 using unscaledDeltaTime so pausing mid-transition cannot freeze the fade
+            float safeDuration = Mathf.Max(0.01f, duration);
+            float elapsed = 0f;
+            while (elapsed < safeDuration)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                canvasGroup.alpha = Mathf.Clamp01(elapsed / safeDuration);
                 if (m_MainCamera != null)
                 {
-                    fadeCanvasGo.transform.position = m_MainCamera.transform.position + m_MainCamera.transform.forward * 0.2f;
+                    float dist = Mathf.Max(m_MainCamera.nearClipPlane + 0.04f, 0.10f);
+                    fadeCanvasGo.transform.position = m_MainCamera.transform.position + m_MainCamera.transform.forward * dist;
                     fadeCanvasGo.transform.rotation = m_MainCamera.transform.rotation;
                 }
                 yield return null;
@@ -466,15 +577,22 @@ namespace ProspectorJourney.Room
 
         private IEnumerator FadeCanvasGroup(CanvasGroup cg, float targetAlpha, float duration)
         {
-            float startAlpha = cg.alpha;
-            float elapsed = 0f;
-            while (elapsed < duration)
+            if (cg == null)
             {
-                elapsed += Time.deltaTime;
-                cg.alpha = Mathf.Lerp(startAlpha, targetAlpha, elapsed / duration);
+                m_PromptFadeCoroutine = null;
+                yield break;
+            }
+            float startAlpha = cg.alpha;
+            float safeDuration = Mathf.Max(0.01f, duration);
+            float elapsed = 0f;
+            while (elapsed < safeDuration)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                cg.alpha = Mathf.Lerp(startAlpha, targetAlpha, Mathf.Clamp01(elapsed / safeDuration));
                 yield return null;
             }
             cg.alpha = targetAlpha;
+            m_PromptFadeCoroutine = null;
         }
 
         public void UpdatePromptLabel()
@@ -533,6 +651,8 @@ namespace ProspectorJourney.Room
     public class VRScreenFaderHelper : MonoBehaviour
     {
         public float fadeDuration = 0.5f;
+        public Material runtimeFadeMaterial;
+        private readonly List<Renderer> m_HiddenControllerRenderers = new List<Renderer>();
 
         private void Awake()
         {
@@ -542,6 +662,50 @@ namespace ProspectorJourney.Room
         private void OnDestroy()
         {
             SceneManager.sceneLoaded -= OnSceneLoaded;
+            RestoreControllerRenderers();
+            if (runtimeFadeMaterial != null)
+            {
+                Destroy(runtimeFadeMaterial);
+                runtimeFadeMaterial = null;
+            }
+        }
+
+        public void CaptureAndHideControllerRenderers()
+        {
+            RestoreControllerRenderers();
+            var xrOrigin = Object.FindAnyObjectByType<Unity.XR.CoreUtils.XROrigin>();
+            if (xrOrigin == null) return;
+
+            string[] ctrlNames = { "Left Controller", "Right Controller" };
+            for (int i = 0; i < ctrlNames.Length; i++)
+            {
+                var tr = xrOrigin.GetComponentsInChildren<Transform>(true);
+                for (int t = 0; t < tr.Length; t++)
+                {
+                    if (tr[t] != null && tr[t].name == ctrlNames[i])
+                    {
+                        var renderers = tr[t].GetComponentsInChildren<Renderer>(true);
+                        for (int r = 0; r < renderers.Length; r++)
+                        {
+                            if (renderers[r] != null && renderers[r].enabled)
+                            {
+                                renderers[r].enabled = false;
+                                m_HiddenControllerRenderers.Add(renderers[r]);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        private void RestoreControllerRenderers()
+        {
+            for (int i = 0; i < m_HiddenControllerRenderers.Count; i++)
+            {
+                if (m_HiddenControllerRenderers[i] != null)
+                    m_HiddenControllerRenderers[i].enabled = true;
+            }
+            m_HiddenControllerRenderers.Clear();
         }
 
         private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
@@ -578,25 +742,27 @@ namespace ProspectorJourney.Room
             // Re-bind XR Interaction Simulator thoroughly for the new scene
             VRSimulatorSceneBinder.RebindVRSimulator(loadedScene);
 
-            // Smooth fade-in from black to transparent
+            // Smooth fade-in from black to transparent using unscaledDeltaTime
             float elapsed = 0f;
             float dur = fadeDuration > 0.1f ? fadeDuration : 0.5f;
             while (elapsed < dur)
             {
-                elapsed += Time.deltaTime;
+                elapsed += Time.unscaledDeltaTime;
                 if (cg != null)
                 {
                     cg.alpha = Mathf.Clamp01(1f - (elapsed / dur));
                 }
                 if (mainCam != null)
                 {
-                    transform.position = mainCam.transform.position + mainCam.transform.forward * 0.2f;
+                    float dist = Mathf.Max(mainCam.nearClipPlane + 0.04f, 0.10f);
+                    transform.position = mainCam.transform.position + mainCam.transform.forward * dist;
                     transform.rotation = mainCam.transform.rotation;
                 }
                 yield return null;
             }
 
             if (cg != null) cg.alpha = 0f;
+            RestoreControllerRenderers();
 
             // Destroy fader GameObject cleanly so it never lingers
             Destroy(gameObject);
@@ -702,6 +868,11 @@ namespace ProspectorJourney.Room
 
             var bodyCol = xrOrigin.GetComponent<PlayerBodyCollision>();
             if (bodyCol != null) bodyCol.SyncAfterSpawnReset();
+
+            if (handledScene)
+            {
+                DoorSceneTransition.RefreshAllSpawnProximityGuards();
+            }
         }
 
         private static void ApplySpawnPoseAndResetGaze(Unity.XR.CoreUtils.XROrigin xrOrigin, Vector3 targetPos, Quaternion targetRot)
@@ -797,7 +968,6 @@ namespace ProspectorJourney.Room
             var sim = Object.FindAnyObjectByType<UnityEngine.XR.Interaction.Toolkit.Inputs.Simulation.XRInteractionSimulator>();
             if (sim == null)
             {
-                Debug.LogWarning($"[VRSimulatorSceneBinder] XRInteractionSimulator not found in '{scene.name}'.");
                 return;
             }
 

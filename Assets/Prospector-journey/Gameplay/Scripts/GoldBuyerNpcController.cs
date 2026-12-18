@@ -81,6 +81,7 @@ namespace ProspectorJourney.Gameplay
         private bool m_ArrivedAtCounterWindow = false;
         private Vector3 m_SummonedWindowPoint;
         private Transform m_SummonedCustomer;
+        private float m_TalkGestureUntilTime = -1f;
 
         public GoldBuyerSceneMode SceneMode => sceneMode;
         public bool IsPresentInScene => m_IsPresentInScene;
@@ -372,6 +373,7 @@ namespace ProspectorJourney.Gameplay
                         StopMovement();
                         m_ArrivedAtCounterWindow = true;
                         m_HasActiveTarget = false;
+                        m_TalkGestureUntilTime = Time.time + 1.5f;
                     }
                     else
                     {
@@ -379,7 +381,7 @@ namespace ProspectorJourney.Gameplay
                     }
                 }
 
-                // Arrived right behind the open teller window -> face customer & talk!
+                // Arrived right behind the open teller window -> face customer & talk only while speaking/greeting!
                 StopMovement();
                 Vector3 faceDir = shopIdleFacingDir;
                 Transform lookTarget = m_SummonedCustomer != null ? m_SummonedCustomer : (m_MainCam != null ? m_MainCam.transform : null);
@@ -390,7 +392,7 @@ namespace ProspectorJourney.Gameplay
                     if (toCust.sqrMagnitude > 0.01f) faceDir = toCust.normalized;
                 }
                 FaceDirection(faceDir);
-                SetAnimState(walking: false, talking: true);
+                SetAnimState(walking: false, talking: ShouldPlayTalkingAnim());
                 return;
             }
 
@@ -442,6 +444,7 @@ namespace ProspectorJourney.Gameplay
             if (!m_IsTalkingToPlayer && dist <= talkTriggerDistance)
             {
                 m_IsTalkingToPlayer = true;
+                m_TalkGestureUntilTime = Time.time + 1.5f;
                 if (sceneMode == GoldBuyerSceneMode.VillageOutdoor)
                 {
                     PlayRandomVillageVoice();
@@ -450,13 +453,14 @@ namespace ProspectorJourney.Gameplay
             else if (m_IsTalkingToPlayer && dist > talkExitDistance)
             {
                 m_IsTalkingToPlayer = false;
+                m_TalkGestureUntilTime = -1f;
             }
 
             if (m_IsTalkingToPlayer)
             {
                 StopMovement();
                 FaceDirection(toPlayer);
-                SetAnimState(walking: false, talking: true);
+                SetAnimState(walking: false, talking: ShouldPlayTalkingAnim());
                 return true;
             }
 
@@ -662,6 +666,11 @@ namespace ProspectorJourney.Gameplay
             transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, Time.deltaTime * turnSpeed);
         }
 
+        private bool ShouldPlayTalkingAnim()
+        {
+            return IsVoicePlaying || Time.time < m_TalkGestureUntilTime;
+        }
+
         private void SetAnimState(bool walking, bool talking)
         {
             if (m_Animator == null) return;
@@ -682,6 +691,7 @@ namespace ProspectorJourney.Gameplay
                 m_HasActiveTarget = false;
                 m_IsSummonedToWindow = false;
                 m_ArrivedAtCounterWindow = false;
+                m_TalkGestureUntilTime = -1f;
             }
         }
 
@@ -703,8 +713,9 @@ namespace ProspectorJourney.Gameplay
             if (flatDelta.magnitude <= 0.30f)
             {
                 m_ArrivedAtCounterWindow = true;
+                m_TalkGestureUntilTime = Time.time + 1.5f;
                 StopMovement();
-                SetAnimState(walking: false, talking: true);
+                SetAnimState(walking: false, talking: ShouldPlayTalkingAnim());
             }
             else
             {
@@ -727,6 +738,7 @@ namespace ProspectorJourney.Gameplay
             m_HasActiveTarget = false;
             m_IsWaitingAtPoint = true;
             m_IdleWaitTimer = Random.Range(1.5f, 3.0f);
+            m_TalkGestureUntilTime = -1f;
             SetAnimState(walking: false, talking: false);
         }
 
@@ -763,6 +775,7 @@ namespace ProspectorJourney.Gameplay
 
         public void StopVoice(bool hideSubtitle = false)
         {
+            m_TalkGestureUntilTime = -1f;
             if (voiceAudioSource != null && voiceAudioSource.isPlaying)
             {
                 voiceAudioSource.Stop();

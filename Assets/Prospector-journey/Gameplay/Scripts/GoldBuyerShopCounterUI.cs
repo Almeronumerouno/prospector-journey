@@ -31,6 +31,7 @@ namespace ProspectorJourney.Gameplay
     ///    coin chimes, VR haptics, and automatic sync with the left-wall price board.
     /// </summary>
     [DisallowMultipleComponent]
+    [DefaultExecutionOrder(50)]
     public class GoldBuyerShopCounterUI : MonoBehaviour
     {
         [Header("Scene References")]
@@ -152,10 +153,18 @@ namespace ProspectorJourney.Gameplay
         private Tween m_BalancePopTween;
         private bool m_PrevRightPrimary = false;
         private bool m_PrevLeftPrimary = false;
-        private Vector3 m_TradeBaseScale = Vector3.one * 0.00105f;
+        private Vector3 m_TradeBaseScale = Vector3.one * 0.00082f;
         private Vector3 m_PromptBaseScale = Vector3.one * 0.00100f;
+        private int m_LastClosedFrame = -1;
+        private bool m_SubscribedInventory = false;
+
+        private static readonly Vector3 LegacyTradeLedgerPos = new Vector3(0.72f, 1.58f, 0.84f);
+        private static readonly Vector3 TradeLedgerPos = new Vector3(0.24f, 1.54f, 1.04f);
+        private static readonly Quaternion TradeLedgerRot = Quaternion.Euler(0f, 10f, 0f);
+        private const float TradeLedgerScale = 0.00082f;
 
         public bool IsTradeOpen => m_IsTradeOpen;
+        public bool ClosedTradeThisFrame => m_LastClosedFrame == Time.frameCount;
         public bool IsPromptVisible => m_IsPlayerAtCounter && !m_IsTradeOpen;
         public Button PromptButton => promptButton;
         public Button SellAllButton => sellAllButton;
@@ -189,6 +198,17 @@ namespace ProspectorJourney.Gameplay
                 BuildWorldSpaceUI();
             }
 
+            EnsureCanvasConfigured(promptCanvasGroup);
+            EnsureCanvasConfigured(tradeCanvasGroup);
+
+            // Upgrade pre-serialized scenes still using the legacy clipped right-edge placement
+            if (tradeCanvasGroup != null && Vector3.Distance(tradeCanvasGroup.transform.position, LegacyTradeLedgerPos) < 0.05f)
+            {
+                tradeCanvasGroup.transform.position = TradeLedgerPos;
+                tradeCanvasGroup.transform.rotation = TradeLedgerRot;
+                tradeCanvasGroup.transform.localScale = Vector3.one * TradeLedgerScale;
+            }
+
             if (tradeCanvasGroup != null) m_TradeBaseScale = tradeCanvasGroup.transform.localScale;
             if (promptCanvasGroup != null) m_PromptBaseScale = promptCanvasGroup.transform.localScale;
 
@@ -198,38 +218,76 @@ namespace ProspectorJourney.Gameplay
         private void Start()
         {
             m_MainCam = Camera.main;
-            m_DisplayedBalance = ProspectorInventory.SessionMoney;
+            SyncWorldCameras();
 
             SetPromptVisibleImmediate(false);
             SetTradeVisibleImmediate(false);
 
-            if (ProspectorInventory.Instance != null)
+            TryBindInventoryEvents();
+            SyncFromInventory();
+            if (!m_SubscribedInventory)
             {
-                ProspectorInventory.Instance.OnInventoryUpdated += RefreshTradeRows;
-                ProspectorInventory.Instance.OnMoneyChanged += HandleMoneyChanged;
+                StartCoroutine(DeferredInventorySync());
             }
 
             RefreshPromptContent();
-            RefreshTradeRows();
             SyncWallPriceBoardText();
+        }
+
+        private IEnumerator DeferredInventorySync()
+        {
+            yield return null;
+            TryBindInventoryEvents();
+            SyncFromInventory();
+        }
+
+        private void TryBindInventoryEvents()
+        {
+            if (m_SubscribedInventory || ProspectorInventory.Instance == null) return;
+            ProspectorInventory.Instance.OnInventoryUpdated += RefreshTradeRows;
+            ProspectorInventory.Instance.OnMoneyChanged += HandleMoneyChanged;
+            m_SubscribedInventory = true;
+        }
+
+        private void SyncFromInventory()
+        {
+            m_DisplayedBalance = ProspectorInventory.SessionMoney;
+            UpdateBalanceDisplay(m_DisplayedBalance);
+            RefreshTradeRows();
         }
 
         private void OnDestroy()
         {
-            if (ProspectorInventory.Instance != null)
+            if (m_SubscribedInventory && ProspectorInventory.Instance != null)
             {
                 ProspectorInventory.Instance.OnInventoryUpdated -= RefreshTradeRows;
                 ProspectorInventory.Instance.OnMoneyChanged -= HandleMoneyChanged;
             }
+            m_SubscribedInventory = false;
             m_BalanceTween?.Kill();
             m_FlashTween?.Kill();
             m_BalancePopTween?.Kill();
+            if (promptCanvasGroup != null)
+            {
+                promptCanvasGroup.DOKill();
+                promptCanvasGroup.transform.DOKill();
+            }
+            if (tradeCanvasGroup != null)
+            {
+                tradeCanvasGroup.DOKill();
+                tradeCanvasGroup.transform.DOKill();
+            }
         }
 
         private void Update()
         {
             if (ProspectorJourney.UI.PauseMenuController.IsGamePaused) return;
-            if (m_MainCam == null) m_MainCam = Camera.main;
+            var mainCam = Camera.main;
+            if (mainCam != null && m_MainCam != mainCam)
+            {
+                m_MainCam = mainCam;
+                SyncWorldCameras();
+            }
             if (m_MainCam == null) return;
 
             Vector3 anchor = counterWindowCenter != null ? counterWindowCenter.position : new Vector3(0f, 1.05f, 1.15f);
@@ -345,6 +403,7 @@ namespace ProspectorJourney.Gameplay
             if (!m_IsTradeOpen) return;
 
             m_IsTradeOpen = false;
+            m_LastClosedFrame = Time.frameCount;
             AnimateCanvasGroup(tradeCanvasGroup, m_TradeBaseScale, false, 0.15f);
 
             if (shopNpc != null)
@@ -434,7 +493,8 @@ namespace ProspectorJourney.Gameplay
                 balanceCardRect.localScale = Vector3.one;
                 m_BalancePopTween = DOTween.Sequence()
                     .Append(balanceCardRect.DOScale(1.07f, 0.12f).SetEase(Ease.OutBack))
-                    .Append(balanceCardRect.DOScale(1.00f, 0.14f).SetEase(Ease.OutQuad));
+                    .Append(balanceCardRect.DOScale(1.00f, 0.14f).SetEase(Ease.OutQuad))
+                    .SetLink(balanceCardRect.gameObject);
             }
 
             if (payoutFlashText != null)
@@ -447,7 +507,8 @@ namespace ProspectorJourney.Gameplay
                     .Append(payoutFlashText.transform.DOScale(1.12f, 0.14f).SetEase(Ease.OutBack))
                     .Append(payoutFlashText.transform.DOScale(1.00f, 0.10f))
                     .AppendInterval(1.8f)
-                    .AppendCallback(() => { if (payoutFlashText != null) payoutFlashText.text = ""; });
+                    .AppendCallback(() => { if (payoutFlashText != null) payoutFlashText.text = ""; })
+                    .SetLink(payoutFlashText.gameObject);
             }
 
             if (isBulk)
@@ -474,7 +535,7 @@ namespace ProspectorJourney.Gameplay
             {
                 m_DisplayedBalance = val;
                 UpdateBalanceDisplay(val);
-            }).SetEase(Ease.OutCubic);
+            }).SetEase(Ease.OutCubic).SetLink(gameObject);
         }
 
         private void UpdateBalanceDisplay(int balance)
@@ -723,14 +784,14 @@ namespace ProspectorJourney.Gameplay
                 cg.blocksRaycasts = true;
                 cg.alpha = 0f;
                 cg.transform.localScale = baseScale * 0.94f;
-                cg.DOFade(1f, duration).SetEase(Ease.OutQuad);
-                cg.transform.DOScale(baseScale, duration).SetEase(Ease.OutBack);
+                cg.DOFade(1f, duration).SetEase(Ease.OutQuad).SetLink(cg.gameObject);
+                cg.transform.DOScale(baseScale, duration).SetEase(Ease.OutBack).SetLink(cg.gameObject);
             }
             else
             {
                 cg.interactable = false;
                 cg.blocksRaycasts = false;
-                cg.DOFade(0f, duration).SetEase(Ease.InQuad).OnComplete(() =>
+                cg.DOFade(0f, duration).SetEase(Ease.InQuad).SetLink(cg.gameObject).OnComplete(() =>
                 {
                     if (cg != null && cg.alpha <= 0.01f) cg.gameObject.SetActive(false);
                 });
@@ -826,11 +887,11 @@ namespace ProspectorJourney.Gameplay
                 "Point & Click   •   [E]   •   VR [A]", 21f, FontStyles.Bold, ColCreamBright, TextAlignmentOptions.MidlineLeft, uiFont);
 
             // ---------------------------------------------------------------------
-            // 2. FRONTIER ASSAY & BULLION EXCHANGE LEDGER (right of teller window, raised above hands)
+            // 2. FRONTIER ASSAY & BULLION EXCHANGE LEDGER (centered near counter window, clears hands & viewport edges)
             // ---------------------------------------------------------------------
             var tradeGo = CreateWorldCanvas("Trade_Ledger_Canvas",
-                new Vector3(0.72f, 1.58f, 0.84f), Quaternion.Euler(0f, 22f, 0f),
-                new Vector2(1060f, 772f), 0.00105f, 40, out tradeCanvasGroup);
+                TradeLedgerPos, TradeLedgerRot,
+                new Vector2(1060f, 772f), TradeLedgerScale, 40, out tradeCanvasGroup);
 
             var mainCard = AddStyledPanel("Ledger_Card", tradeGo.transform,
                 Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero,
@@ -1039,12 +1100,42 @@ namespace ProspectorJourney.Gameplay
             var canvas = go.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.WorldSpace;
             canvas.sortingOrder = sortOrder;
+            canvas.worldCamera = Camera.main;
+
+            if (go.GetComponent<GraphicRaycaster>() == null)
+                go.AddComponent<GraphicRaycaster>();
 
             var raycaster = go.AddComponent<TrackedDeviceGraphicRaycaster>();
             raycaster.checkFor3DOcclusion = true;
 
             cg = go.AddComponent<CanvasGroup>();
             return go;
+        }
+
+        private void EnsureCanvasConfigured(CanvasGroup cg)
+        {
+            if (cg == null) return;
+            var go = cg.gameObject;
+            var canvas = go.GetComponent<Canvas>();
+            if (canvas != null && canvas.worldCamera == null)
+                canvas.worldCamera = m_MainCam != null ? m_MainCam : Camera.main;
+            if (go.GetComponent<GraphicRaycaster>() == null)
+                go.AddComponent<GraphicRaycaster>();
+        }
+
+        private void SyncWorldCameras()
+        {
+            if (m_MainCam == null) return;
+            if (promptCanvasGroup != null)
+            {
+                var c = promptCanvasGroup.GetComponent<Canvas>();
+                if (c != null) c.worldCamera = m_MainCam;
+            }
+            if (tradeCanvasGroup != null)
+            {
+                var c = tradeCanvasGroup.GetComponent<Canvas>();
+                if (c != null) c.worldCamera = m_MainCam;
+            }
         }
 
         private GameObject AddStyledPanel(string name, Transform parent, Vector2 anchorMin, Vector2 anchorMax, Vector2 offsetMin, Vector2 offsetMax, Color color, Sprite sprite, bool sliced, bool raycast)

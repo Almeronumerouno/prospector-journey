@@ -33,6 +33,7 @@ namespace ProspectorJourney.UI
         [SerializeField] private float followLerpSpeed = 14f;
         [SerializeField] private float baseCanvasScale = 0.00085f;
         [SerializeField] private float aimRaycastDistance = 4.5f;
+        [SerializeField] private float aimRaycastInterval = 0.08f;
 
         [Header("DOTween Settings")]
         [SerializeField] private float showDuration = 0.20f;
@@ -51,6 +52,9 @@ namespace ProspectorJourney.UI
         private bool m_CurrentLeftHand;
         private bool m_CurrentDirectOnly;
         private bool m_IsShown;
+        private float m_NextRaycastTime;
+        private XRGrabInteractable m_CachedRaycastTarget;
+        private bool m_CachedRaycastLeftHand;
 
         // Optional override for deterministic verification/preview
         private bool m_HasManualPreview;
@@ -76,6 +80,8 @@ namespace ProspectorJourney.UI
                 if (card != null) cardTransform = card as RectTransform;
             }
 
+            EnsureCardLayoutBounds();
+
             if (canvasGroup != null)
             {
                 canvasGroup.alpha = 0f;
@@ -88,6 +94,67 @@ namespace ProspectorJourney.UI
                 infoCanvas.gameObject.SetActive(false);
             }
             m_IsShown = false;
+        }
+
+        private void EnsureCardLayoutBounds()
+        {
+            if (infoCanvas != null)
+            {
+                RectTransform canvasRT = infoCanvas.GetComponent<RectTransform>();
+                if (canvasRT != null && (canvasRT.sizeDelta.x < 600f || canvasRT.sizeDelta.y < 210f))
+                    canvasRT.sizeDelta = new Vector2(Mathf.Max(600f, canvasRT.sizeDelta.x), Mathf.Max(210f, canvasRT.sizeDelta.y));
+            }
+
+            if (cardTransform != null && cardTransform.anchorMin == cardTransform.anchorMax)
+            {
+                if (cardTransform.sizeDelta.x < 600f || cardTransform.sizeDelta.y < 210f)
+                    cardTransform.sizeDelta = new Vector2(Mathf.Max(600f, cardTransform.sizeDelta.x), Mathf.Max(210f, cardTransform.sizeDelta.y));
+            }
+
+            if (titleText != null)
+            {
+                RectTransform titleRT = titleText.rectTransform;
+                if (titleRT.anchorMin.x == titleRT.anchorMax.x && titleRT.sizeDelta.x < 560f)
+                    titleRT.sizeDelta = new Vector2(560f, Mathf.Max(54f, titleRT.sizeDelta.y));
+                titleText.enableAutoSizing = true;
+                titleText.fontSizeMin = 24f;
+                titleText.fontSizeMax = Mathf.Max(28f, titleText.fontSize > 0f ? titleText.fontSize : 42f);
+                titleText.overflowMode = TextOverflowModes.Ellipsis;
+            }
+
+            if (badgeBackground != null)
+            {
+                RectTransform badgeRT = badgeBackground.rectTransform;
+                if (badgeRT.sizeDelta.x < 490f || badgeRT.sizeDelta.y < 50f)
+                    badgeRT.sizeDelta = new Vector2(Mathf.Max(490f, badgeRT.sizeDelta.x), Mathf.Max(50f, badgeRT.sizeDelta.y));
+            }
+
+            if (badgeText != null)
+            {
+                RectTransform badgeLblRT = badgeText.rectTransform;
+                if (badgeLblRT.anchorMin == Vector2.zero && badgeLblRT.anchorMax == Vector2.one)
+                {
+                    badgeLblRT.offsetMin = new Vector2(12f, 0f);
+                    badgeLblRT.offsetMax = new Vector2(-12f, 0f);
+                }
+                badgeText.enableAutoSizing = true;
+                badgeText.fontSizeMin = 18f;
+                badgeText.fontSizeMax = Mathf.Max(22f, badgeText.fontSize > 0f ? badgeText.fontSize : 28f);
+                badgeText.textWrappingMode = TextWrappingModes.NoWrap;
+                badgeText.overflowMode = TextOverflowModes.Ellipsis;
+            }
+
+            if (hintText != null)
+            {
+                RectTransform hintRT = hintText.rectTransform;
+                if (hintRT.anchorMin.x == hintRT.anchorMax.x && hintRT.sizeDelta.x < 560f)
+                    hintRT.sizeDelta = new Vector2(560f, Mathf.Max(44f, hintRT.sizeDelta.y));
+                hintText.enableAutoSizing = true;
+                hintText.fontSizeMin = 16f;
+                hintText.fontSizeMax = Mathf.Max(18f, hintText.fontSize > 0f ? hintText.fontSize : 24f);
+                hintText.textWrappingMode = TextWrappingModes.NoWrap;
+                hintText.overflowMode = TextOverflowModes.Ellipsis;
+            }
         }
 
         private void Start()
@@ -196,12 +263,14 @@ namespace ProspectorJourney.UI
             // Priority 1: Held object (Follow Hand / Object)
             if (TryGetSelectedGrab(m_RightInteractor, out target))
             {
+                m_CachedRaycastTarget = null;
                 isHeld = true;
                 isLeftHand = false;
                 return;
             }
             if (TryGetSelectedGrab(m_LeftInteractor, out target))
             {
+                m_CachedRaycastTarget = null;
                 isHeld = true;
                 isLeftHand = true;
                 return;
@@ -210,30 +279,47 @@ namespace ProspectorJourney.UI
             // Priority 2: Active XRI hover (Near or Far)
             if (TryGetHoveredGrab(m_RightInteractor, out target))
             {
+                m_CachedRaycastTarget = null;
                 isHeld = false;
                 isLeftHand = false;
                 return;
             }
             if (TryGetHoveredGrab(m_LeftInteractor, out target))
             {
+                m_CachedRaycastTarget = null;
                 isHeld = false;
                 isLeftHand = true;
                 return;
             }
 
-            // Priority 3: Aim raycast so pointing at NEAR GRAB ONLY props from afar still shows pickup distance info
-            if (TryRaycastGrab(m_RightInteractor, out target))
+            // Priority 3: Throttled aim raycast so pointing at NEAR GRAB ONLY props from afar shows distance info without per-frame ~0 raycasts
+            if (Time.unscaledTime >= m_NextRaycastTime)
             {
+                m_NextRaycastTime = Time.unscaledTime + Mathf.Max(0.02f, aimRaycastInterval);
+                if (TryRaycastGrab(m_RightInteractor, out XRGrabInteractable rightHit))
+                {
+                    m_CachedRaycastTarget = rightHit;
+                    m_CachedRaycastLeftHand = false;
+                }
+                else if (TryRaycastGrab(m_LeftInteractor, out XRGrabInteractable leftHit))
+                {
+                    m_CachedRaycastTarget = leftHit;
+                    m_CachedRaycastLeftHand = true;
+                }
+                else
+                {
+                    m_CachedRaycastTarget = null;
+                }
+            }
+
+            if (m_CachedRaycastTarget != null && m_CachedRaycastTarget.isActiveAndEnabled && m_CachedRaycastTarget.gameObject.activeInHierarchy)
+            {
+                target = m_CachedRaycastTarget;
                 isHeld = false;
-                isLeftHand = false;
+                isLeftHand = m_CachedRaycastLeftHand;
                 return;
             }
-            if (TryRaycastGrab(m_LeftInteractor, out target))
-            {
-                isHeld = false;
-                isLeftHand = true;
-                return;
-            }
+            m_CachedRaycastTarget = null;
         }
 
         private static bool TryGetSelectedGrab(NearFarInteractor interactor, out XRGrabInteractable grab)
@@ -267,7 +353,8 @@ namespace ProspectorJourney.UI
         private bool TryRaycastGrab(NearFarInteractor interactor, out XRGrabInteractable grab)
         {
             grab = null;
-            if (interactor == null || !interactor.isActiveAndEnabled) return false;
+            if (interactor == null || !interactor.isActiveAndEnabled || interactor.hasSelection || interactor.hasHover)
+                return false;
 
             Transform originTf = interactor.transform;
             if (Physics.Raycast(originTf.position, originTf.forward, out RaycastHit hit, aimRaycastDistance, ~0, QueryTriggerInteraction.Ignore))

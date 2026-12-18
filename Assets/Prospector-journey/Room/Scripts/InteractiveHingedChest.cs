@@ -148,7 +148,11 @@ namespace ProspectorJourney.Room
 
         private void Update()
         {
-            if (ProspectorJourney.UI.PauseMenuController.IsGamePaused) return;
+            if (ProspectorJourney.UI.PauseMenuController.IsGamePaused)
+            {
+                SetPromptVisible(false, immediate: true);
+                return;
+            }
             if (m_MainCam == null) m_MainCam = Camera.main;
 
             if (m_IsDragging && m_ActiveInteractor != null && lidTransform != null)
@@ -286,8 +290,57 @@ namespace ProspectorJourney.Room
             }
         }
 
+        private void SetPromptVisible(bool visible, bool immediate = false)
+        {
+            if (m_PromptCanvasGo == null) return;
+
+            if (immediate)
+            {
+                m_IsPromptVisible = visible;
+                if (m_PromptGroup != null)
+                {
+                    m_PromptGroup.DOKill();
+                    m_PromptGroup.alpha = visible ? 1f : 0f;
+                }
+                if (visible) UpdatePromptText();
+                if (m_PromptCanvasGo.activeSelf != visible)
+                    m_PromptCanvasGo.SetActive(visible);
+                return;
+            }
+
+            if (visible == m_IsPromptVisible) return;
+
+            m_IsPromptVisible = visible;
+            if (m_PromptGroup != null)
+            {
+                m_PromptGroup.DOKill();
+                if (m_IsPromptVisible)
+                {
+                    m_PromptCanvasGo.SetActive(true);
+                    UpdatePromptText();
+                    m_PromptGroup.DOFade(1f, 0.15f).SetEase(Ease.OutQuad).SetUpdate(true).SetLink(m_PromptCanvasGo);
+                }
+                else
+                {
+                    m_PromptGroup.DOFade(0f, 0.14f).SetEase(Ease.InQuad).SetUpdate(true).SetLink(m_PromptCanvasGo).OnComplete(() =>
+                    {
+                        if (!m_IsPromptVisible && m_PromptCanvasGo != null)
+                            m_PromptCanvasGo.SetActive(false);
+                    });
+                }
+            }
+        }
+
         private void UpdateProximityPromptAndKeyboard()
         {
+            bool uiBlocked = ProspectorJourney.UI.PauseMenuController.IsGamePaused ||
+                             (ProspectorInventory.Instance != null && ProspectorInventory.Instance.IsOpen);
+            if (uiBlocked)
+            {
+                SetPromptVisible(false, immediate: ProspectorJourney.UI.PauseMenuController.IsGamePaused);
+                return;
+            }
+
             if (m_MainCam == null) return;
 
             Vector3 chestWorld = transform.position + Vector3.up * 0.45f;
@@ -301,28 +354,7 @@ namespace ProspectorJourney.Room
 
             if (m_PromptCanvasGo != null)
             {
-                if (inRangeAndLooking != m_IsPromptVisible)
-                {
-                    m_IsPromptVisible = inRangeAndLooking;
-                    if (m_PromptGroup != null)
-                    {
-                        m_PromptGroup.DOKill();
-                        if (m_IsPromptVisible)
-                        {
-                            m_PromptCanvasGo.SetActive(true);
-                            UpdatePromptText();
-                            m_PromptGroup.DOFade(1f, 0.15f).SetEase(Ease.OutQuad);
-                        }
-                        else
-                        {
-                            m_PromptGroup.DOFade(0f, 0.14f).SetEase(Ease.InQuad).OnComplete(() =>
-                            {
-                                if (!m_IsPromptVisible && m_PromptCanvasGo != null)
-                                    m_PromptCanvasGo.SetActive(false);
-                            });
-                        }
-                    }
-                }
+                SetPromptVisible(inRangeAndLooking);
 
                 if (m_IsPromptVisible)
                 {
@@ -400,7 +432,6 @@ namespace ProspectorJourney.Room
         private void PlaySfx(AudioClip clip, float volume, float pitch)
         {
             if (audioSource == null || clip == null) return;
-            audioSource.pitch = pitch;
             audioSource.PlayOneShot(clip, volume);
         }
 

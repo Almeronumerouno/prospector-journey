@@ -25,7 +25,7 @@ namespace ProspectorJourney.UI
         [Header("Background Music")]
         [SerializeField] private AudioSource bgmAudioSource;
         [SerializeField] private AudioClip bgmClip;
-        [SerializeField] [Range(0f, 1f)] private float bgmVolume = 0.45f;
+        [SerializeField] [Range(0f, 1f)] private float bgmVolume = 0.32f;
 
         [Header("Settings Controls (Legacy)")]
         [SerializeField] private Toggle snapTurnToggle;
@@ -73,7 +73,7 @@ namespace ProspectorJourney.UI
         [Tooltip("Distance from the camera in meters.")]
         [SerializeField] private float followDistance = 1.55f;
         [Tooltip("Height offset relative to camera eye level.")]
-        [SerializeField] private float heightOffset = 0.0f;
+        [SerializeField] private float heightOffset = 0.08f;
         [Tooltip("Horizontal angle deadzone in degrees before menu smoothly catches up to head turn.")]
         [SerializeField] private float deadzoneAngle = 14f;
         [Tooltip("Angle in degrees at which catch-up settles back to still.")]
@@ -91,9 +91,9 @@ namespace ProspectorJourney.UI
 
         [Header("Obstacle Avoidance")]
         [Tooltip("Avoid clipping menu into walls, rocks, and environment obstacles (ignores player rig).")]
-        [SerializeField] private bool enableObstacleAvoidance = false;
+        [SerializeField] private bool enableObstacleAvoidance = true;
         [SerializeField] private float obstacleBuffer = 0.25f;
-        [SerializeField] private float minFollowDistance = 1.25f;
+        [SerializeField] private float minFollowDistance = 1.05f;
 
         [Header("Pitch Tilt Settings")]
         [Tooltip("Allow gentle pitch tilt towards camera without flying into ceiling/floor.")]
@@ -142,6 +142,7 @@ namespace ProspectorJourney.UI
                 audioSource.spatialBlend = 0f; // 2D clean UI audio
             }
 
+            ProspectorJourney.Gameplay.GameplayBgmPlayer.StopAndDestroy();
             InitializeBGM();
             LoadSettings();
             ShowPanel(mainPanel);
@@ -452,12 +453,12 @@ namespace ProspectorJourney.UI
             }
 
             float vol = Mathf.Clamp01(PlayerPrefs.GetFloat("Audio_Volume", 1f));
-            currentAudioPercent = Mathf.Clamp(Mathf.RoundToInt(vol * 10f) * 10, 0, 100);
+            currentAudioPercent = Mathf.Clamp(Mathf.RoundToInt(vol * 100f), 0, 100);
             currentFarGrabEnabled = VRSettingsApplier.IsFarGrabEnabled;
-            AudioListener.volume = currentAudioPercent / 100f;
+            AudioListener.volume = vol;
             if (volumeSlider != null)
             {
-                volumeSlider.value = AudioListener.volume;
+                volumeSlider.value = vol;
             }
 
             UpdateOptionsUI();
@@ -598,8 +599,9 @@ namespace ProspectorJourney.UI
             }
             currentHorizontalFacing = Quaternion.Euler(0f, currentYaw, 0f) * Vector3.forward;
 
+            float effectiveDist = ComputeEffectiveDistance(targetCamera.position, currentHorizontalFacing);
             float eyeY = targetCamera.position.y >= 0.8f ? targetCamera.position.y : stationaryWorldPosition.y;
-            Vector3 snapPos = targetCamera.position + currentHorizontalFacing * followDistance;
+            Vector3 snapPos = targetCamera.position + currentHorizontalFacing * effectiveDist;
             snapPos.y = eyeY + heightOffset;
 
             transform.position = snapPos;
@@ -663,26 +665,7 @@ namespace ProspectorJourney.UI
             currentHorizontalFacing = Quaternion.Euler(0f, currentYaw, 0f) * Vector3.forward;
 
             // Optional obstacle avoidance that strictly ignores the player XR Rig & UI layers
-            float effectiveDist = followDistance;
-            if (enableObstacleAvoidance)
-            {
-                int obstacleMask = ~LayerMask.GetMask("UI", "Ignore Raycast");
-                Transform rigRoot = targetCamera.root;
-                RaycastHit[] hits = Physics.SphereCastAll(camPos, 0.18f, currentHorizontalFacing, followDistance, obstacleMask, QueryTriggerInteraction.Ignore);
-                float nearestHit = float.MaxValue;
-                for (int i = 0; i < hits.Length; i++)
-                {
-                    var h = hits[i];
-                    if (h.collider == null) continue;
-                    if (rigRoot != null && h.collider.transform.IsChildOf(rigRoot)) continue;
-                    if (h.distance > 0.05f && h.distance < nearestHit)
-                        nearestHit = h.distance;
-                }
-                if (nearestHit < float.MaxValue)
-                {
-                    effectiveDist = Mathf.Clamp(nearestHit - obstacleBuffer, minFollowDistance, followDistance);
-                }
-            }
+            float effectiveDist = ComputeEffectiveDistance(camPos, currentHorizontalFacing);
 
             // Compute smooth target position on horizontal arc around player's eye level
             float eyeLevelY = camPos.y >= 0.8f ? camPos.y : stationaryWorldPosition.y;
@@ -703,6 +686,35 @@ namespace ProspectorJourney.UI
             float moveDelta = (transform.position - lastPosition).sqrMagnitude;
             lastPosition = transform.position;
             IsMenuMoving = isCatchingUp || (moveDelta > 0.0004f);
+        }
+
+        private float ComputeEffectiveDistance(Vector3 camPos, Vector3 forwardDir)
+        {
+            if (!enableObstacleAvoidance)
+                return followDistance;
+
+            int obstacleMask = ~LayerMask.GetMask("UI", "Ignore Raycast");
+            Transform rigRoot = targetCamera != null ? targetCamera.root : null;
+            Vector3 castOrigin = camPos + Vector3.down * 0.14f;
+            RaycastHit[] hits = Physics.SphereCastAll(castOrigin, 0.22f, forwardDir, followDistance, obstacleMask, QueryTriggerInteraction.Ignore);
+            float nearestHit = float.MaxValue;
+
+            for (int i = 0; i < hits.Length; i++)
+            {
+                var h = hits[i];
+                if (h.collider == null) continue;
+                if (rigRoot != null && h.collider.transform.IsChildOf(rigRoot)) continue;
+                if (h.collider.transform.IsChildOf(transform)) continue;
+                if (h.distance > 0.05f && h.distance < nearestHit)
+                    nearestHit = h.distance;
+            }
+
+            if (nearestHit < float.MaxValue)
+            {
+                return Mathf.Clamp(nearestHit - obstacleBuffer, minFollowDistance, followDistance);
+            }
+
+            return followDistance;
         }
 
         private Quaternion ComputeTargetRotation(Vector3 menuPos, Vector3 forwardDir)

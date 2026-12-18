@@ -1,5 +1,8 @@
+using System;
 using System.Collections;
+using System.Reflection;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using ProspectorJourney.Room;
 
 namespace ProspectorJourney.Tutorial
@@ -10,6 +13,17 @@ namespace ProspectorJourney.Tutorial
     /// </summary>
     public class GoldCollectFlyEffect : MonoBehaviour
     {
+        private GoldRarityTier m_Tier;
+        private bool m_HasTier;
+        private bool m_Collected;
+        private static bool s_IsQuitting;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticState()
+        {
+            s_IsQuitting = false;
+        }
+
         public static void SpawnAndFly(
             GoldRarityTier tier,
             Vector3 startWorldPos,
@@ -34,7 +48,94 @@ namespace ProspectorJourney.Tutorial
 
         private void BeginFlight(GoldRarityTier tier, float duration, AudioClip collectClip)
         {
+            m_Tier = tier;
+            m_HasTier = true;
+            m_Collected = false;
             StartCoroutine(FlyRoutine(tier, Mathf.Max(0.15f, duration), collectClip));
+        }
+
+        private void OnApplicationQuit()
+        {
+            s_IsQuitting = true;
+        }
+
+        private void OnDestroy()
+        {
+            if (m_Collected || !m_HasTier || m_Tier.IsEmpty || s_IsQuitting)
+                return;
+
+#if UNITY_EDITOR
+            if (!UnityEditor.EditorApplication.isPlayingOrWillChangePlaymode)
+                return;
+#endif
+
+            string sceneName = gameObject.scene.name;
+            if (string.IsNullOrEmpty(sceneName))
+                sceneName = SceneManager.GetActiveScene().name;
+
+            if (!IsPersistingGameplayScene(sceneName))
+                return;
+
+            m_Collected = true;
+            CommitStaticSessionTotalsOnly(m_Tier);
+        }
+
+        private static bool IsPersistingGameplayScene(string sceneName)
+        {
+            if (string.IsNullOrEmpty(sceneName)) return false;
+            if (sceneName.IndexOf("Tutorial", StringComparison.OrdinalIgnoreCase) >= 0) return false;
+            if (sceneName.Equals("Room scene", StringComparison.OrdinalIgnoreCase)) return false;
+            if (sceneName.IndexOf("Mainmenu", StringComparison.OrdinalIgnoreCase) >= 0) return false;
+            return true;
+        }
+
+        private static void CommitStaticSessionTotalsOnly(GoldRarityTier tier)
+        {
+            const BindingFlags StaticFlags = BindingFlags.NonPublic | BindingFlags.Static;
+            Type invType = typeof(ProspectorInventory);
+
+            string fieldName;
+            switch (tier.materialType)
+            {
+                case PanningMaterialType.Copper: fieldName = "s_SessionCopper"; break;
+                case PanningMaterialType.Nickel: fieldName = "s_SessionNickel"; break;
+                case PanningMaterialType.Silver: fieldName = "s_SessionSilver"; break;
+                default:
+                    switch (tier.size)
+                    {
+                        case GoldRaritySize.XL: fieldName = "s_SessionGoldXL"; break;
+                        case GoldRaritySize.L:  fieldName = "s_SessionGoldL"; break;
+                        case GoldRaritySize.M:  fieldName = "s_SessionGoldM"; break;
+                        default:                fieldName = "s_SessionGoldS"; break;
+                    }
+                    break;
+            }
+
+            FieldInfo countField = invType.GetField(fieldName, StaticFlags);
+            if (countField != null)
+            {
+                int current = (int)countField.GetValue(null);
+                countField.SetValue(null, current + 1);
+            }
+
+            if (tier.mesh != null)
+            {
+                FieldInfo meshField = invType.GetField("s_SessionNuggetMesh", StaticFlags);
+                if (meshField != null && meshField.GetValue(null) == null)
+                    meshField.SetValue(null, tier.mesh);
+            }
+            if (tier.material != null)
+            {
+                FieldInfo matField = invType.GetField("s_SessionNuggetMaterial", StaticFlags);
+                if (matField != null && matField.GetValue(null) == null)
+                    matField.SetValue(null, tier.material);
+            }
+            if (tier.scaleMultiplier > 0f)
+            {
+                FieldInfo scaleField = invType.GetField("s_SessionNuggetScale", StaticFlags);
+                if (scaleField != null)
+                    scaleField.SetValue(null, Mathf.Max(0.1f, tier.scaleMultiplier));
+            }
         }
 
         private IEnumerator FlyRoutine(GoldRarityTier tier, float duration, AudioClip collectClip)
@@ -65,6 +166,7 @@ namespace ProspectorJourney.Tutorial
                 AudioSource.PlayClipAtPoint(collectClip, GetInventoryTargetPosition(), 0.7f);
             }
 
+            m_Collected = true;
             ProspectorInventory inv = ProspectorInventory.Instance;
             if (inv != null && !tier.IsEmpty)
             {

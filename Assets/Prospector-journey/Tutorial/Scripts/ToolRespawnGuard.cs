@@ -52,6 +52,16 @@ namespace ProspectorJourney.Tutorial
                 return;
             }
 
+            if (!string.IsNullOrEmpty(fallbackAnchorName))
+            {
+                GameObject anchorGo = GameObject.Find(fallbackAnchorName);
+                if (anchorGo != null)
+                {
+                    SetHomePose(anchorGo.transform.position, anchorGo.transform.rotation);
+                    return;
+                }
+            }
+
             // Stored inventory items start at local (0,0,0) under an inactive container,
             // so only capture initial transform when the item is placed freely in the scene.
             bool insideStorage = transform.parent != null &&

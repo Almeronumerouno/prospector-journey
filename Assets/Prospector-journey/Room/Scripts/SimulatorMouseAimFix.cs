@@ -205,7 +205,7 @@ namespace ProspectorJourney.Room
                 return;
 
             Ray camRay = cam.ScreenPointToRay(screenPos);
-            bool foundHit = TryFindCursorTarget(camRay, screenPos, out Vector3 targetPoint, out float targetDistance, out bool isWorldUI, out bool isScreenUI);
+            bool foundHit = TryFindCursorTarget(camRay, screenPos, out Vector3 targetPoint, out float targetDistance, out bool isWorldUI, out bool isScreenUI, out bool isSimpleInteractable);
 
             if (isScreenUI)
                 return;
@@ -241,18 +241,19 @@ namespace ProspectorJourney.Room
                 rightChanged |= AimControllerState(ref rightState, m_Simulator.rightControllerTransform, camRay, targetPoint, s_RightEulerField);
             }
 
-            // Correct click button routing (Trigger for WorldUI, Grip for 3D Objects) on mouse-down frame
-            // in case XRInteractionSimulator's trigger-hitting raycast misclassified HitType.
+            // Correct click button routing (Trigger for WorldUI or XRSimpleInteractable without XRGrabInteractable,
+            // Grip for XRGrabInteractable / 3D objects) on mouse-down frame.
+            bool useTrigger = isWorldUI || isSimpleInteractable;
             if (mouse.leftButton.wasPressedThisFrame)
             {
                 if (manipLeft)
                 {
-                    ApplyClickButton(ref leftState, isWorldUI, s_PerfLeftGripField, s_PerfLeftTrigField);
+                    ApplyClickButton(ref leftState, useTrigger, s_PerfLeftGripField, s_PerfLeftTrigField);
                     leftChanged = true;
                 }
                 if (manipRight)
                 {
-                    ApplyClickButton(ref rightState, isWorldUI, s_PerfRightGripField, s_PerfRightTrigField);
+                    ApplyClickButton(ref rightState, useTrigger, s_PerfRightGripField, s_PerfRightTrigField);
                     rightChanged = true;
                 }
             }
@@ -310,12 +311,13 @@ namespace ProspectorJourney.Room
             return Camera.main;
         }
 
-        private bool TryFindCursorTarget(Ray camRay, Vector2 screenPos, out Vector3 targetPoint, out float targetDistance, out bool isWorldUI, out bool isScreenUI)
+        private bool TryFindCursorTarget(Ray camRay, Vector2 screenPos, out Vector3 targetPoint, out float targetDistance, out bool isWorldUI, out bool isScreenUI, out bool isSimpleInteractable)
         {
             targetPoint = default;
             targetDistance = 0f;
             isWorldUI = false;
             isScreenUI = false;
+            isSimpleInteractable = false;
 
             // 1. Physics raycast strictly ignoring triggers and Ignore Raycast layer
             int hitCount = Physics.RaycastNonAlloc(camRay, m_RayHits, MaxAimDistance, IgnoreRaycastMask, QueryTriggerInteraction.Ignore);
@@ -362,6 +364,7 @@ namespace ProspectorJourney.Room
             {
                 targetPoint = closestPhys.point;
                 targetDistance = closestPhysDist;
+                isSimpleInteractable = IsSimpleOnlyInteractable(closestPhys.collider);
                 return true;
             }
 
@@ -370,6 +373,7 @@ namespace ProspectorJourney.Room
             int sphereCount = Physics.SphereCastNonAlloc(camRay, InteractableAssistRadius, m_SphereHits, maxAssistDist, IgnoreRaycastMask, QueryTriggerInteraction.Ignore);
             float bestInteractableDist = float.MaxValue;
             Vector3 bestInteractablePoint = default;
+            Collider bestInteractableCollider = null;
             bool foundAssist = false;
 
             for (int i = 0; i < sphereCount; i++)
@@ -384,6 +388,7 @@ namespace ProspectorJourney.Room
 
                 bestInteractableDist = sh.distance;
                 bestInteractablePoint = sh.point;
+                bestInteractableCollider = sh.collider;
                 foundAssist = true;
             }
 
@@ -391,6 +396,7 @@ namespace ProspectorJourney.Room
             {
                 targetPoint = bestInteractablePoint;
                 targetDistance = bestInteractableDist;
+                isSimpleInteractable = IsSimpleOnlyInteractable(bestInteractableCollider);
                 return true;
             }
 
@@ -461,6 +467,15 @@ namespace ProspectorJourney.Room
             return simple != null && simple.isActiveAndEnabled;
         }
 
+        private static bool IsSimpleOnlyInteractable(Collider col)
+        {
+            if (col == null) return false;
+            var grab = col.GetComponentInParent<XRGrabInteractable>();
+            if (grab != null && grab.isActiveAndEnabled) return false;
+            var simple = col.GetComponentInParent<XRSimpleInteractable>();
+            return simple != null && simple.isActiveAndEnabled;
+        }
+
         private static bool HasAssistableInteractable(Collider col, float hitDistance)
         {
             if (col == null) return false;
@@ -502,9 +517,9 @@ namespace ProspectorJourney.Room
             return true;
         }
 
-        private void ApplyClickButton(ref XRSimulatedControllerState state, bool isWorldUI, FieldInfo perfGripField, FieldInfo perfTrigField)
+        private void ApplyClickButton(ref XRSimulatedControllerState state, bool useTrigger, FieldInfo perfGripField, FieldInfo perfTrigField)
         {
-            if (isWorldUI)
+            if (useTrigger)
             {
                 state.grip = 0f;
                 state.WithButton(ControllerButton.GripButton, false);
